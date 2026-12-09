@@ -1,0 +1,21 @@
+{
+  "key.categories.shoushi": "Shoushi Gesture Control",
+  "key.shoushi.toggle": "Toggle Gesture Detection",
+
+  "gesture.shoushi.none": "None",
+  "gesture.shoushi.fist": "Fist",
+  "gesture.shoushi.open_palm": "Open Palm",
+  "gesture.shoushi.victory": "Victory",
+  "gesture.shoushi.three": "Three",
+  "gesture.shoushi.rock": "Rock",
+  "gesture.shoushi.point": "Point",
+  "gesture.shoushi.thumb_up": "Thumbs Up",
+  "gesture.shoushi.pinch": "Pinch",
+
+  "hud.shoushi.line": "Gesture  %s",
+  "hud.shoushi.connected": "Python connected",
+  "hud.shoushi.disconnected": "Python not connected",
+
+  "msg.shoushi.enabled": "Gesture detection: ON",
+  "msg.shoushi.disabled": "Gesture detection: OFF"
+}

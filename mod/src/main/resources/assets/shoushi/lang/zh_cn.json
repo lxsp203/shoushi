@@ -1,0 +1,21 @@
+{
+  "key.categories.shoushi": "手势识别",
+  "key.shoushi.toggle": "开/关手势识别",
+
+  "gesture.shoushi.none": "无",
+  "gesture.shoushi.fist": "握拳",
+  "gesture.shoushi.open_palm": "张开手掌",
+  "gesture.shoushi.victory": "剪刀手",
+  "gesture.shoushi.three": "三根手指",
+  "gesture.shoushi.rock": "摇滚",
+  "gesture.shoushi.point": "食指",
+  "gesture.shoushi.thumb_up": "竖大拇指",
+  "gesture.shoushi.pinch": "捏合",
+
+  "hud.shoushi.line": "手势  %s",
+  "hud.shoushi.connected": "Python 已连接",
+  "hud.shoushi.disconnected": "Python 未连接",
+
+  "msg.shoushi.enabled": "手势识别：开",
+  "msg.shoushi.disabled": "手势识别：关"
+}
