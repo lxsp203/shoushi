@@ -332,6 +332,13 @@ def _thresholds(args: argparse.Namespace) -> "G.Thresholds":
     return G.Thresholds(
         finger_angle=args.finger_angle,
         finger_span=args.finger_span,
+        curl_straight=args.curl_straight,
+        curl_curled=args.curl_curled,
+        curl_span=base.curl_span,
+        align_min=args.align_min,
+        align_span=base.align_span,
+        open_span=args.open_span,
+        open_span_span=base.open_span_span,
         thumb_angle=args.thumb_angle,
         thumb_angle_span=base.thumb_angle_span,
         thumb_spread=args.thumb_spread,
@@ -346,6 +353,8 @@ def _thresholds(args: argparse.Namespace) -> "G.Thresholds":
         require_palm=args.require_palm,
         palm_sign=args.palm_sign,
         palm_min=args.palm_min,
+        void_max_spread=args.void_spread,
+        void_span=base.void_span,
     )
 
 
@@ -421,6 +430,9 @@ def run_camera(args: argparse.Namespace, server: GestureServer) -> None:
     last_sent = 0.0
     last_hand_log = ""
     last_preview_attempt = 0.0
+    # 特征层中值平滑用的小窗口（换手会清空）
+    history = deque(maxlen=max(1, args.smooth_frames))
+    hand_key = None
     fps_window: deque = deque(maxlen=30)
 
     try:
@@ -466,11 +478,21 @@ def run_camera(args: argparse.Namespace, server: GestureServer) -> None:
             position = None
             facing = 0.0
             if pick is not None:
-                gesture, margin, feats = G.classify(pick.landmarks, thresholds, pick.handedness)
+                # 特征层中值平滑：换手就清空，避免把两只手的特征混在一起
+                key = (pick.index, pick.handedness)
+                if key != hand_key:
+                    history.clear()
+                    hand_key = key
+                history.append(pick.features)
+                feats = G.smooth_features(history, thresholds)
+                gesture, margin, _ = G.classify_features(feats, pick.handedness, thresholds)
                 features_text = feats.describe()
                 handed = pick.handedness
                 position = G.palm_center(pick.landmarks)
                 facing = G.palm_facing(feats.face, pick.handedness, thresholds)
+            else:
+                hand_key = None
+                history.clear()
 
             # 一进画面 / 换手就打一行，方便肉眼确认"它到底在看哪只手、是正还是反"
             hand_log = " | ".join(_hand_line(c, thresholds) for c in candidates) or "（没有手）"
@@ -700,6 +722,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--min-confidence", type=float, default=0.6, help="MediaPipe 检测阈值")
     parser.add_argument("--window", type=int, default=8, help="平滑窗口帧数")
     parser.add_argument("--votes", type=int, default=6, help="窗口内需要多少票才确认")
+    parser.add_argument("--smooth-frames", type=int, default=3, choices=range(1, 10),
+                        metavar="1-9",
+                        help="特征层中值平滑的帧数（1 = 关闭）。这是最近才加的一层，"
+                             "压掉单帧抖动，比事后投票更早生效")
 
     # --- 选手（画面里有两只手时挑哪只）------------------------------------
     hand = parser.add_argument_group("选手机制")
@@ -718,6 +744,16 @@ def main(argv: Optional[list[str]] = None) -> int:
                      help="四指伸直的 PIP 夹角下限")
     thr.add_argument("--finger-span", type=float, default=G.DEFAULT_THRESHOLDS.finger_span,
                      help="裕度跨度：超过阈值多少才算 1.0 信心")
+    thr.add_argument("--curl-straight", type=float,
+                     default=G.DEFAULT_THRESHOLDS.curl_straight,
+                     help="弦长比超过它才算这根手指是直的（伸直≈1.0，蜷起≈0.45）")
+    thr.add_argument("--curl-curled", type=float,
+                     default=G.DEFAULT_THRESHOLDS.curl_curled,
+                     help="弦长比低于它就一定不算伸直（硬门槛）")
+    thr.add_argument("--align-min", type=float, default=G.DEFAULT_THRESHOLDS.align_min,
+                     help="指尖方向与掌轴的余弦下限（伸出≈+1，蜷回掌心≈-0.7）")
+    thr.add_argument("--open-span", type=float, default=G.DEFAULT_THRESHOLDS.open_span,
+                     help="张掌要求的五指张开度（拇尖-小指尖 / 手掌，张开≈1.5）")
     thr.add_argument("--thumb-angle", type=float, default=G.DEFAULT_THRESHOLDS.thumb_angle,
                      help="拇指伸直的 IP 夹角下限")
     thr.add_argument("--thumb-spread", type=float, default=G.DEFAULT_THRESHOLDS.thumb_spread,
@@ -730,6 +766,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                      help="捏合还要求（食指尖到腕 / 手掌）大于这个值")
     thr.add_argument("--fan-angle", type=float, default=G.DEFAULT_THRESHOLDS.open_fan_angle,
                      help="张掌额外要求食指/小指张开到这个角度（0 = 关闭）")
+    thr.add_argument("--void-spread", type=float, default=G.DEFAULT_THRESHOLDS.void_max_spread,
+                     help="无量空处的食指/中指夹角上限（度）。超过就算剪刀手")
     parser.set_defaults(require_thumb=True)
     thr.add_argument("--require-thumb", dest="require_thumb", action="store_true",
                      help="张掌必须带拇指（默认开；关掉会复现'鼠标手'误判）")

@@ -33,6 +33,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import statistics
 from collections import Counter, deque
 from typing import Optional, Sequence
 
@@ -56,8 +57,9 @@ ROCK = "ROCK"              # 食指 + 小指
 POINT = "POINT"            # 只伸食指
 THUMB_UP = "THUMB_UP"      # 竖大拇指
 PINCH = "PINCH"            # 拇指食指捏合
+VOID = "VOID"              # 无量空处：食指与中指并拢/交叉，其余蜷起
 
-GESTURES = (NONE, FIST, OPEN_PALM, VICTORY, THREE, ROCK, POINT, THUMB_UP, PINCH)
+GESTURES = (NONE, FIST, OPEN_PALM, VICTORY, THREE, ROCK, POINT, THUMB_UP, PINCH, VOID)
 
 #: 预览窗口 / 控制台显示用的中文名
 GESTURE_LABELS = {
@@ -70,6 +72,7 @@ GESTURE_LABELS = {
     POINT: "指",
     THUMB_UP: "竖拇指",
     PINCH: "捏合",
+    VOID: "无量空处",
 }
 
 
@@ -85,6 +88,21 @@ class Thresholds:
     # 四指伸直：PIP 夹角
     finger_angle: float = 150.0
     finger_span: float = 18.0
+
+    # 蜷曲度（弦长/折线长）：伸直 ≈1，蜷起 ≈0.4。和关节角互为补充：
+    # 关节角看不出"只弯了 DIP"的手指，弦长比看得出来。
+    curl_straight: float = 0.92    # 超过它才算"这根手指是直的"
+    curl_curled: float = 0.75      # 低于它就一定不是直的（硬门槛）
+    curl_span: float = 0.06
+
+    # 指尖相对掌轴的朝向（余弦）：顺着掌轴伸出 ≈+1，蜷回掌心 ≈-0.7。
+    # 这个量把"伸直但贴着掌心"和"真的指出去"分开，而且与手怎么转无关。
+    align_min: float = 0.30
+    align_span: float = 0.30
+
+    # 五指张开度（拇尖-小指尖 / 手掌）
+    open_span: float = 1.10
+    open_span_span: float = 0.20
 
     # 拇指伸直：IP 夹角 + 拇指尖到食指根 / 手掌
     thumb_angle: float = 145.0
@@ -109,6 +127,13 @@ class Thresholds:
     require_palm: bool = True
     palm_sign: str = "auto"         # auto / positive / negative
     palm_min: float = 0.20          # |facing| 超过它才算"确定朝里/朝外"
+
+    # 无量空处 vs 剪刀手：都是"食指+中指伸直"，只能靠两指张开的角度分。
+    # 原作里无量的印是"食指竖起、中指缠绕上去"，两指几乎贴合（≈0~8°）；
+    # 剪刀手是张开的（≈20~35°）。阈值给到 15 是因为真实手并拢时也会有 8~12°，
+    # 而 span 放宽到 8 是为了别让 minMargin 把这个手势整体毙掉。
+    void_max_spread: float = 15.0
+    void_span: float = 8.0
 
 
 DEFAULT_THRESHOLDS = Thresholds()
@@ -164,6 +189,11 @@ class HandFeatures:
     index_reach: float           # 食指尖 <-> 腕 / 手掌（判断食指有没有蜷回去）
     fan: float = 0.0             # 食指与小指"指向"的夹角：并拢≈0，张开≈20+
     face: float = 0.0            # 掌心法线 z 分量：需要配合 handedness 才知道是正反面
+    spread: float = 0.0          # 食指与中指"指向"的夹角：无量空处≈0，剪刀手≈25
+    curls: tuple = ()            # (拇,食,中,无名,小) 的弦长/折线长：伸直≈1，蜷起≈0.4
+    aligns: tuple = ()           # 同上，指尖方向与掌轴的余弦：伸出≈1，蜷回≈负
+    span: float = 0.0            # 拇尖-小指尖 / 手掌：张开≈1.4，握拳≈0.5
+    palm_aspect: float = 0.0     # 掌宽 / 掌长：正面看≈0.5~0.6，侧着看会明显变大
 
     @property
     def count(self) -> int:
@@ -172,10 +202,13 @@ class HandFeatures:
 
     def describe(self) -> str:
         flags = "".join("1" if v else "0" for v in self.extended)
+        curls = "".join(f"{c:.2f}/" for c in self.curls)[:-1] if self.curls else "-"
         return (
             f"thumb/index/middle/ring/pinky={flags} "
+            f"curl={curls} span={self.span:.2f} "
             f"pinch={self.pinch_ratio:.2f} spread={self.thumb_spread:.2f} "
-            f"reach={self.index_reach:.2f} fan={self.fan:.0f} nz={self.face:+.2f}"
+            f"reach={self.index_reach:.2f} fan={self.fan:.0f} nz={self.face:+.2f} "
+            f"v={self.spread:.0f}"
         )
 
 
@@ -196,6 +229,71 @@ def finger_fan(landmarks: Sequence) -> float:
     cos = (ix * px + iy * py) / (ni * np_)
     cos = max(-1.0, min(1.0, cos))
     return math.degrees(math.acos(cos))
+
+
+def _direction(a, b) -> float:
+    """a -> b 的方向角（弧度）。"""
+    return math.atan2(b.y - a.y, b.x - a.x)
+
+
+def two_finger_spread(landmarks: Sequence) -> float:
+    """食指与中指"指向"的夹角（度）。
+
+    并拢或交叉时 ≈0~8，剪刀手张开时 ≈20~35。
+    无量空处和剪刀手的唯一区别就在这个数上（两者的手指伸直状态完全相同）。
+    只有两指都伸直时才有意义。
+    """
+    index = _direction(landmarks[INDEX_MCP], landmarks[INDEX_TIP])
+    middle = _direction(landmarks[MIDDLE_MCP], landmarks[MIDDLE_TIP])
+    delta = abs(math.degrees(index - middle))
+    return min(delta, 360.0 - delta)
+
+
+def finger_curl(landmarks: Sequence, mcp: int, pip: int, dip: int, tip: int) -> float:
+    """手指蜷曲度 —— **弦长 / 折线长**，伸直≈1，蜷起来明显小于 1。
+
+    比"单个关节角"可靠得多：一个只弯在 DIP 的手指，PIP 夹角仍然是 180°，
+    但弦长已经短了一大截；反过来轻微弯曲时夹角掉得又太猛。
+    这个比值只跟三节指骨的长度比有关，**与手的朝向、离镜头远近都无关**。
+    """
+    arc = (_dist(landmarks[mcp], landmarks[pip]) + _dist(landmarks[pip], landmarks[dip])
+           + _dist(landmarks[dip], landmarks[tip]))
+    if arc < 1e-9:
+        return 0.0
+    return _dist(landmarks[mcp], landmarks[tip]) / arc
+
+
+def finger_align(landmarks: Sequence, mcp: int, tip: int,
+                 axis: tuple[float, float]) -> float:
+    """指尖方向与"掌轴（腕->中指根）"的余弦：顺着掌轴往外伸≈1，蜷回掌心≈负。
+
+    用来区分"手指伸直但贴着掌心"和"真的指出去"。同样对旋转不敏感，
+    因为这把尺子本身也是从手上取的。
+    """
+    vx = landmarks[tip].x - landmarks[mcp].x
+    vy = landmarks[tip].y - landmarks[mcp].y
+    n = math.hypot(vx, vy)
+    if n < 1e-9:
+        return 0.0
+    return (vx * axis[0] + vy * axis[1]) / n
+
+
+def _palm_axis(landmarks: Sequence) -> tuple[float, float]:
+    """掌轴：腕 -> 中指根，归一化。"""
+    vx = landmarks[MIDDLE_MCP].x - landmarks[WRIST].x
+    vy = landmarks[MIDDLE_MCP].y - landmarks[WRIST].y
+    n = math.hypot(vx, vy)
+    if n < 1e-9:
+        return (0.0, -1.0)
+    return (vx / n, vy / n)
+
+
+def hand_span(landmarks: Sequence) -> float:
+    """五指张开的跨度：拇指尖到小指尖 / 手掌。张开≈1.3~1.6，握拳≈0.5。"""
+    palm = _dist(landmarks[WRIST], landmarks[MIDDLE_MCP])
+    if palm < 1e-9:
+        return 0.0
+    return _dist(landmarks[THUMB_TIP], landmarks[PINKY_TIP]) / palm
 
 
 def palm_center(landmarks: Sequence) -> tuple[float, float]:
@@ -280,25 +378,57 @@ def extract_features(landmarks: Sequence,
     pinch_ratio = _dist(landmarks[THUMB_TIP], landmarks[INDEX_TIP]) / palm
     index_reach = _dist(landmarks[INDEX_TIP], landmarks[WRIST]) / palm
 
-    thumb_extended = thumb_angle > t.thumb_angle and thumb_spread > t.thumb_spread
+    # 每根手指的"弦长/折线长"——比单个关节角可靠得多，见 finger_curl 的说明
+    curls = (
+        finger_curl(landmarks, THUMB_CMC, THUMB_MCP, THUMB_IP, THUMB_TIP),
+        finger_curl(landmarks, INDEX_MCP, INDEX_PIP, INDEX_DIP, INDEX_TIP),
+        finger_curl(landmarks, MIDDLE_MCP, MIDDLE_PIP, MIDDLE_DIP, MIDDLE_TIP),
+        finger_curl(landmarks, RING_MCP, RING_PIP, RING_DIP, RING_TIP),
+        finger_curl(landmarks, PINKY_MCP, PINKY_PIP, PINKY_DIP, PINKY_TIP),
+    )
 
+    # 指尖相对"掌轴"的朝向：顺着往外伸≈+1，蜷回掌心≈负
+    axis = _palm_axis(landmarks)
+    aligns = (
+        0.0,
+        finger_align(landmarks, INDEX_MCP, INDEX_TIP, axis),
+        finger_align(landmarks, MIDDLE_MCP, MIDDLE_TIP, axis),
+        finger_align(landmarks, RING_MCP, RING_TIP, axis),
+        finger_align(landmarks, PINKY_MCP, PINKY_TIP, axis),
+    )
+
+    thumb_extended = (thumb_angle > t.thumb_angle and thumb_spread > t.thumb_spread
+                      and curls[0] > t.curl_curled)
+
+    # "伸直"现在要两条都成立：关节角够大 **且** 弦长比够大。
+    # 后者专门拦"只弯了一个关节"的手指 —— 那种手指的 PIP 角仍然是 180°。
     extended = (
         thumb_extended,
-        index_angle > t.finger_angle,
-        middle_angle > t.finger_angle,
-        ring_angle > t.finger_angle,
-        pinky_angle > t.finger_angle,
+        index_angle > t.finger_angle and curls[1] > t.curl_curled,
+        middle_angle > t.finger_angle and curls[2] > t.curl_curled,
+        ring_angle > t.finger_angle and curls[3] > t.curl_curled,
+        pinky_angle > t.finger_angle and curls[4] > t.curl_curled,
     )
     angles = (thumb_angle, index_angle, middle_angle, ring_angle, pinky_angle)
 
     return HandFeatures(palm, angles, extended, pinch_ratio, thumb_spread,
-                        index_reach, finger_fan(landmarks), palm_normal_z(landmarks))
+                        index_reach, finger_fan(landmarks), palm_normal_z(landmarks),
+                        two_finger_spread(landmarks), curls, aligns,
+                        hand_span(landmarks),
+                        _dist(landmarks[INDEX_MCP], landmarks[PINKY_MCP]) / palm)
 
 
 def classify(landmarks: Sequence,
              thresholds: Thresholds = DEFAULT_THRESHOLDS,
              handedness: str = "?") -> tuple[str, float, HandFeatures]:
-    """返回 (手势, 0~1 的裕度置信度, 特征)。
+    """从关键点直接判定。等价于 extract_features + classify_features。"""
+    return classify_features(extract_features(landmarks, thresholds), handedness, thresholds)
+
+
+def classify_features(f: HandFeatures,
+                      handedness: str = "?",
+                      thresholds: Thresholds = DEFAULT_THRESHOLDS) -> tuple[str, float, HandFeatures]:
+    """从已经算好的特征判定。返回 (手势, 0~1 的裕度置信度, 特征)。
 
     规则是按"从具体到宽松"的顺序排列的，第一条命中的就是结果。
     置信度取该规则所有判据裕度的最小值：越靠近阈值越接近 0。
@@ -307,7 +437,6 @@ def classify(landmarks: Sequence,
     （左右手镜像，法线符号相反）。认不出来时按左手算。
     """
     t = thresholds
-    f = extract_features(landmarks, t)
     thumb, index, middle, ring, pinky = f.extended
     angles = f.angles
 
@@ -320,9 +449,22 @@ def classify(landmarks: Sequence,
             return NONE, 0.0, f
 
     def up(i: int) -> float:
-        return _up(angles[i], t.finger_angle, t.finger_span)
+        """这根手指"确实伸直"的置信度：关节角 + 弦长比，取更差的那个。
+
+        curl 只在"伸直"这一侧可靠（真实数据里伸直的手指弦长比稳定在 0.98~1.00）。
+        它能拦住"PIP 角度很大但手指其实没伸直"的姿势 —— 这种手指在 2D 里
+        很容易被关节角单独判成伸开。
+        """
+        return min(_up(angles[i], t.finger_angle, t.finger_span),
+                   _up(f.curls[i], t.curl_straight, t.curl_span))
 
     def down(i: int) -> float:
+        """这根手指"确实蜷起"的置信度。
+
+        **只用关节角**：真实数据里蜷起的手指弦长比在 0.70~0.85 之间，和伸直的
+        0.98 挨得太近；指尖朝向（align）在 2D 投影上更不可靠（蜷起来的手指
+        在画面里仍然朝外）。所以这两项只做参考显示，不参与判定。
+        """
         return _down(angles[i], t.finger_angle, t.finger_span)
 
     thumb_margin = min(
@@ -361,9 +503,19 @@ def classify(landmarks: Sequence,
     if index and middle and ring and not pinky:
         return THREE, best(up(1), up(2), up(3), down(4)), f
 
+    # 3.5) 食指 + 中指，且两指并拢/交叉 -> 无量空处
+    #      原作里这个印是"食指竖起、中指缠绕上去"，两指贴合；
+    #      剪刀手是两指张开的，两者手指伸直状态完全一样，只能靠夹角分。
+    #      必须排在剪刀手前面，否则永远进不来。
+    if index and middle and not ring and not pinky \
+            and f.spread <= t.void_max_spread:
+        return VOID, best(up(1), up(2), down(3), down(4),
+                          _down(f.spread, t.void_max_spread, t.void_span)), f
+
     # 4) 食指 + 中指 -> 剪刀手
     if index and middle and not ring and not pinky:
-        return VICTORY, best(up(1), up(2), down(3), down(4)), f
+        return VICTORY, best(up(1), up(2), down(3), down(4),
+                             _up(f.spread, t.void_max_spread, t.void_span)), f
 
     # 5) 食指 + 小指 -> 摇滚
     if index and pinky and not middle and not ring:
@@ -382,6 +534,56 @@ def classify(landmarks: Sequence,
         return FIST, best(down(1), down(2), down(3), down(4)), f
 
     return NONE, 0.0, f
+
+
+# ---------------------------------------------------------------- 特征平滑
+def smooth_features(history: Sequence[HandFeatures],
+                    thresholds: Thresholds = DEFAULT_THRESHOLDS) -> HandFeatures:
+    """把最近几帧的特征**逐项取中位数**，用来压掉单帧抖动。
+
+    为什么在特征层平滑而不是在结果层：一帧噪声可能把一个"张掌"掰成"三指"，
+    结果层的投票要再等 4 帧才能纠正；在特征层取中位数，单个离谱的关节角会
+    直接被邻居拉回来，后面的规则看到的已经是稳的姿势。
+
+    用中位数而不是平均：中位数对单帧离群值完全免疫，平均会被它拖走。
+    """
+    if not history:
+        raise ValueError("history 不能为空")
+    last = history[-1]
+    if len(history) == 1:
+        return last
+
+    def med(values):
+        return statistics.median(values)
+
+    angles = tuple(med([h.angles[i] for h in history]) for i in range(5))
+    curls = tuple(med([h.curls[i] for h in history]) for i in range(len(last.curls)))
+    aligns = tuple(med([h.aligns[i] for h in history]) for i in range(len(last.aligns)))
+
+    thumb_straight = (angles[0] > thresholds.thumb_angle
+                      and med([h.thumb_spread for h in history]) > thresholds.thumb_spread
+                      and curls[0] > thresholds.curl_curled)
+    extended = (thumb_straight,
+                angles[1] > thresholds.finger_angle and curls[1] > thresholds.curl_curled,
+                angles[2] > thresholds.finger_angle and curls[2] > thresholds.curl_curled,
+                angles[3] > thresholds.finger_angle and curls[3] > thresholds.curl_curled,
+                angles[4] > thresholds.finger_angle and curls[4] > thresholds.curl_curled)
+
+    return HandFeatures(
+        palm=med([h.palm for h in history]),
+        angles=angles,
+        extended=extended,
+        pinch_ratio=med([h.pinch_ratio for h in history]),
+        thumb_spread=med([h.thumb_spread for h in history]),
+        index_reach=med([h.index_reach for h in history]),
+        fan=med([h.fan for h in history]),
+        face=med([h.face for h in history]),
+        spread=med([h.spread for h in history]),
+        curls=curls,
+        aligns=aligns,
+        span=med([h.span for h in history]),
+        palm_aspect=med([h.palm_aspect for h in history]),
+    )
 
 
 # ---------------------------------------------------------------- 选手

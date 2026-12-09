@@ -13,6 +13,7 @@
   "gesture.shoushi.point": "Point",
   "gesture.shoushi.thumb_up": "Thumbs Up",
   "gesture.shoushi.pinch": "Pinch",
+  "gesture.shoushi.void": "Unlimited Void",
 
   "hud.shoushi.line": "Gesture  %s",
   "hud.shoushi.connected": "Python connected",

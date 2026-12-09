@@ -20,7 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Optional
@@ -43,6 +43,13 @@ def _thresholds(args: argparse.Namespace) -> G.Thresholds:
     return G.Thresholds(
         finger_angle=args.finger_angle,
         finger_span=args.finger_span,
+        curl_straight=args.curl_straight,
+        curl_curled=args.curl_curled,
+        curl_span=base.curl_span,
+        align_min=args.align_min,
+        align_span=base.align_span,
+        open_span=args.open_span,
+        open_span_span=base.open_span_span,
         thumb_angle=base.thumb_angle,
         thumb_angle_span=base.thumb_angle_span,
         thumb_spread=args.thumb_spread,
@@ -66,6 +73,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("path", help="--record 产出的 JSONL")
     parser.add_argument("--finger-angle", type=float, default=G.DEFAULT_THRESHOLDS.finger_angle)
     parser.add_argument("--finger-span", type=float, default=G.DEFAULT_THRESHOLDS.finger_span)
+    parser.add_argument("--curl-straight", type=float, default=G.DEFAULT_THRESHOLDS.curl_straight)
+    parser.add_argument("--curl-curled", type=float, default=G.DEFAULT_THRESHOLDS.curl_curled)
+    parser.add_argument("--align-min", type=float, default=G.DEFAULT_THRESHOLDS.align_min)
+    parser.add_argument("--open-span", type=float, default=G.DEFAULT_THRESHOLDS.open_span)
     parser.add_argument("--thumb-spread", type=float, default=G.DEFAULT_THRESHOLDS.thumb_spread)
     parser.add_argument("--thumb-span", type=float, default=G.DEFAULT_THRESHOLDS.thumb_span)
     parser.add_argument("--fan-angle", type=float, default=G.DEFAULT_THRESHOLDS.open_fan_angle,
@@ -84,6 +95,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--no-require-palm", dest="require_palm", action="store_false")
     parser.add_argument("--palm-sign", default="auto", choices=("auto", "positive", "negative"))
     parser.add_argument("--palm-min", type=float, default=G.DEFAULT_THRESHOLDS.palm_min)
+    parser.add_argument("--smooth", type=int, default=3, choices=range(1, 10), metavar="1-9",
+                        help="特征层中值平滑帧数（和 gesture_server 的 --smooth-frames 一致）")
     args = parser.parse_args(argv)
 
     source = Path(args.path)
@@ -104,6 +117,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     rejected: Counter = Counter()
     palm_blocked = 0
     palm_blocked_as: Counter = Counter()
+    history: deque = deque(maxlen=max(1, args.smooth))
+    hand_key = None
+    changes = 0
+    previous = None
 
     with source.open("r", encoding="utf-8") as handle:
         for line in handle:
@@ -136,8 +153,17 @@ def main(argv: Optional[list[str]] = None) -> int:
                 continue
             picked += 1
 
-            gesture, margin, features = G.classify(chosen.landmarks, thresholds,
-                                                   chosen.handedness)
+            key = (chosen.index, chosen.handedness)
+            if key != hand_key:
+                history.clear()
+                hand_key = key
+            history.append(chosen.features)
+            smoothed = G.smooth_features(history, thresholds)
+            gesture, margin, features = G.classify_features(smoothed, chosen.handedness,
+                                                            thresholds)
+            if gesture != previous:
+                changes += 1
+                previous = gesture
             distribution[gesture] += 1
             margins[gesture].append(margin)
 
@@ -165,6 +191,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     print(f"  画面里有手     {with_hand}  ({with_hand * 100 // max(1, frames)}%)")
     print(f"  同时两只手     {two_hands}")
     print(f"  选中一只手     {picked}")
+    print(f"  手势标签切换   {changes} 次（特征平滑 {args.smooth} 帧；越少越稳）")
     print(f"  被激活区/手掌尺寸丢掉 {with_hand - picked}")
     print()
 

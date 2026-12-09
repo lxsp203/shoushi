@@ -41,10 +41,15 @@ def _finger(mcp, base_angle, lengths, curl):
 
 
 def make_hand(fingers_extended: dict[str, bool], thumb_extended: bool,
-              fan_scale: float = 1.0) -> list[LM]:
+              fan_scale: float = 1.0, pair_spread: float = 0.0,
+              curl_override: dict[str, float] | None = None) -> list[LM]:
     """造一只"正面手势"的手，坐标是归一化图像坐标（y 向下）。
 
     ``fan_scale``：手指张开程度。1 = 正常张开，0 = 四指完全平行（像搭在鼠标上）。
+    ``pair_spread``：食指与中指的夹角（度）。0~8 像无量空处（两指贴合），
+    25~35 是剪刀手。
+    ``curl_override``：给某根手指指定 0~1 的蜷曲程度（1 = 蜷到底），
+    用来模拟"弯了一半"的手指。
     """
     wrist = (0.500, 0.860)
     index_mcp = (0.445, 0.665)
@@ -53,10 +58,11 @@ def make_hand(fingers_extended: dict[str, bool], thumb_extended: bool,
     pinky_mcp = (0.597, 0.700)
 
     up = -math.pi / 2  # 手指朝上
+    half = pair_spread / 2.0
 
     spec = {
-        "index": (index_mcp, up + math.radians(-3 * fan_scale), (0.078, 0.047, 0.036)),
-        "middle": (middle_mcp, up, (0.088, 0.052, 0.039)),
+        "index": (index_mcp, up + math.radians(-3 * fan_scale - half), (0.078, 0.047, 0.036)),
+        "middle": (middle_mcp, up + math.radians(half), (0.088, 0.052, 0.039)),
         "ring": (ring_mcp, up + math.radians(3 * fan_scale), (0.080, 0.048, 0.037)),
         "pinky": (pinky_mcp, up + math.radians(8 * fan_scale), (0.062, 0.039, 0.031)),
     }
@@ -66,6 +72,8 @@ def make_hand(fingers_extended: dict[str, bool], thumb_extended: bool,
 
     for name, (mcp, base, lengths) in spec.items():
         curl = 0.0 if fingers_extended.get(name, False) else 1.0
+        if curl_override and name in curl_override:
+            curl = curl_override[name]
         pts = _finger(mcp, base, lengths, curl)
         offset = {"index": 5, "middle": 9, "ring": 13, "pinky": 17}[name]
         for i, p in enumerate(pts):
@@ -108,6 +116,18 @@ def _mirror(lms: list[LM]) -> list[LM]:
     return [LM(2 * w.x - p.x, p.y, p.z) for p in lms]
 
 
+def _rotate(lms: list[LM], degrees: float) -> list[LM]:
+    """整只手绕手腕转一个角度 —— 用于验证"判定与手的朝向无关"。"""
+    w = lms[G.WRIST]
+    a = math.radians(degrees)
+    ca, sa = math.cos(a), math.sin(a)
+    out = []
+    for p in lms:
+        dx, dy = p.x - w.x, p.y - w.y
+        out.append(LM(w.x + dx * ca - dy * sa, w.y + dx * sa + dy * ca, p.z))
+    return out
+
+
 #: "真张掌"：五指全开
 OPEN_HAND = make_hand({"index": True, "middle": True, "ring": True, "pinky": True}, True)
 #: "鼠标手"：四指伸直、拇指贴边、手指基本平行 —— 这就是误触苍的来源
@@ -117,7 +137,8 @@ MOUSE_HAND = make_hand({"index": True, "middle": True, "ring": True, "pinky": Tr
 CASES = [
     ("握拳", make_hand({}, thumb_extended=False), G.FIST),
     ("张掌", OPEN_HAND, G.OPEN_PALM),
-    ("剪刀手", make_hand({"index": True, "middle": True}, False), G.VICTORY),
+    ("剪刀手", make_hand({"index": True, "middle": True}, False, pair_spread=30), G.VICTORY),
+    ("无量空处", make_hand({"index": True, "middle": True}, False, pair_spread=4), G.VOID),
     ("三指", make_hand({"index": True, "middle": True, "ring": True}, False), G.THREE),
     ("摇滚", make_hand({"index": True, "pinky": True}, False), G.ROCK),
     ("食指", make_hand({"index": True}, False), G.POINT),
@@ -223,6 +244,75 @@ def main() -> int:
     failures += 0 if ok else 1
     print(f"{'OK ' if ok else 'FAIL'}  --palm-sign negative 时手背被当成掌心（实际 {got}）")
 
+    print("\n== 无量空处 vs 剪刀手 ==")
+    for gap in (0, 4, 8, 12, 16, 20, 30, 40):
+        lms = make_hand({"index": True, "middle": True}, False, pair_spread=gap)
+        feats = G.extract_features(lms)
+        expected = G.VOID if feats.spread <= G.DEFAULT_THRESHOLDS.void_max_spread else G.VICTORY
+        got, margin, _ = G.classify(lms)
+        ok = got == expected
+        failures += 0 if ok else 1
+        print(f"{'OK ' if ok else 'FAIL'}  输入夹角 {gap:2d}°  实测 {feats.spread:4.1f}°  "
+              f"-> {got:<10}（期望 {expected}，裕度 {margin:.2f}）")
+
+    # 无量空处不该被误判成"只伸食指"或"三指"
+    void_hand = make_hand({"index": True, "middle": True}, False, pair_spread=2)
+    got, _, _ = G.classify(void_hand)
+    ok = got == G.VOID
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  交叉印不会被别的规则抢走（实际 {got}）")
+
+    print("\n== 特征稳健性 ==")
+    for name, lms, expected in (("张掌", OPEN_HAND, G.OPEN_PALM),
+                                ("握拳", CASES[0][1], G.FIST),
+                                ("无量", void_hand, G.VOID)):
+        ok = True
+        detail = []
+        for deg in (0, 30, 60, 90, 135, 180):
+            got, margin, _ = G.classify(_rotate(lms, deg))
+            good = got == expected and margin >= 0.5
+            ok = ok and good
+            detail.append(f"{deg}°:{got}{'' if good else '!'}")
+        failures += 0 if ok else 1
+        print(f"{'OK ' if ok else 'FAIL'}  {name} 绕腕旋转不变  {' '.join(detail)}")
+
+    ok = True
+    detail = []
+    for k in (0.6, 1.0, 1.6):
+        got, margin, _ = G.classify(_scale(OPEN_HAND, k))
+        good = got == G.OPEN_PALM and margin >= 0.5
+        ok = ok and good
+        detail.append(f"x{k}:{got}{'' if good else '!'}")
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  张掌缩放不变（离镜头远近）  {' '.join(detail)}")
+
+    print("\n== 新特征是否真的更细 ==")
+    # 四指只弯一半：弦长比掉到 0.9 以下 → 不该还算"伸直"，更不该判成张掌。
+    # （真实数据里伸直的手指稳定在 0.98 以上，所以这个门槛不会误伤。）
+    sloppy = make_hand({"index": True, "middle": True, "ring": True, "pinky": True}, True,
+                       curl_override={"index": 0.45, "middle": 0.45,
+                                      "ring": 0.45, "pinky": 0.45})
+    got, margin, feats = G.classify(sloppy)
+    ok = got != G.OPEN_PALM and max(feats.curls[1:]) < G.DEFAULT_THRESHOLDS.curl_straight
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  半弯的四指不再算伸直（实际 {got}，"
+          f"curl={max(feats.curls[1:]):.2f} < {G.DEFAULT_THRESHOLDS.curl_straight}）")
+
+    # 指尖朝向：伸直时顺着掌轴（≈+1），蜷起时指向掌心（负）
+    f_open = G.extract_features(OPEN_HAND)
+    f_fist = G.extract_features(CASES[0][1])
+    ok = (all(a > 0.9 for a in f_open.aligns[1:])
+          and all(a < -0.5 for a in f_fist.aligns[1:]))
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  指尖朝向能分开伸/蜷（张掌 {f_open.aligns[1]:+.2f} / "
+          f"握拳 {f_fist.aligns[1]:+.2f}）")
+
+    # 弦长比：伸直≈1，蜷起≈0.45 —— 中间地带就是"半弯"
+    ok = (min(f_open.curls[1:]) > 0.95 and max(f_fist.curls[1:]) < 0.6)
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  弦长比能分开伸/蜷（张掌 {min(f_open.curls[1:]):.2f} / "
+          f"握拳 {max(f_fist.curls[1:]):.2f}）")
+
     print("\n== 选手 ==")
     raised = _candidate(0, OPEN_HAND)                      # 手腕 y=0.86
     mouse = _candidate(1, MOUSE_HAND)                      # 也在 0.86，但更"大"
@@ -271,6 +361,22 @@ def main() -> int:
     ok = abs(stab.margin - 0.9) < 1e-6
     failures += 0 if ok else 1
     print(f"{'OK ' if ok else 'FAIL'}  裕度跟着确认结果走 期望 0.90 实际 {stab.margin:.2f}")
+
+    print("\n== 特征平滑 ==")
+    noisy = [G.extract_features(OPEN_HAND) for _ in range(2)]
+    outlier = G.extract_features(CASES[0][1])          # 中间插一帧"握拳"的离谱数据
+    noisy.insert(1, outlier)
+    smoothed = G.smooth_features(noisy)
+    got, margin, _ = G.classify_features(smoothed, "Left")
+    ok = got == G.OPEN_PALM
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  中值平滑吃掉单帧离群值（实际 {got}）")
+
+    perframe = [G.classify(lms, handedness="Left")[0] for lms in
+                (OPEN_HAND, CASES[0][1], OPEN_HAND)]
+    ok = perframe[1] != G.OPEN_PALM
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  不做平滑时中间那帧会翻成 {perframe[1]}（说明平滑确实起作用）")
 
     print("\n全部通过" if failures == 0 else f"\n{failures} 个用例失败")
     return 1 if failures else 0

@@ -1,7 +1,11 @@
 # Shoushi x Jujutsu —— 附属 mod 示例
 
 把 shoushi 认出的手势接到《咒术映界》（jujutsuvfx）的技能上。
-**目前只接了一个：张开手掌 → 术式顺转·苍。**
+
+| 手势 | 技能 | 道具 |
+|---|---|---|
+| 🖐 张开手掌 | 术式顺转·**苍** | `jujutsuvfx:blue` |
+| 🕳️ 无量空处（食指+中指并拢） | 领域展开·**无量空处** | `jujutsuvfx:unlimited_void` |
 
 这个 mod 自己不识别手势、也不做任何渲染：手势来自 shoushi，技能来自 jujutsuvfx
 的现成道具。它只做一件事 —— 在中间把两者接起来，所以 jujutsuvfx 一行都不用改，

@@ -14,7 +14,9 @@ public enum Gesture {
     ROCK,
     POINT,
     THUMB_UP,
-    PINCH;
+    PINCH,
+    /** 无量空处：食指与中指并拢/交叉，其余蜷起。 */
+    VOID;
 
     /** 用于语言文件的键，例如 {@code gesture.shoushi.fist}。 */
     public String translationKey() {

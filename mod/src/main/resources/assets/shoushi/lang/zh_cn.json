@@ -13,6 +13,7 @@
   "gesture.shoushi.point": "食指",
   "gesture.shoushi.thumb_up": "竖大拇指",
   "gesture.shoushi.pinch": "捏合",
+  "gesture.shoushi.void": "无量空处",
 
   "hud.shoushi.line": "手势  %s",
   "hud.shoushi.connected": "Python 已连接",
