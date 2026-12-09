@@ -14,7 +14,7 @@ build_runtime.py -- 组装"单 jar"用的内置 Python 运行时，产出 mod/ru
     python tools/build_runtime.py --keep-temp     # 保留 build/rt 方便排查
 
 产出:  mod/runtime-dist/runtime.zip   (~70 MB)
-然后:  cd mod && gradle standaloneJar -> build/libs/shoushi-1.0.0-standalone.jar
+然后:  cd mod && gradle standaloneJar -> build/libs/shoushi-<版本>-standalone.jar
 """
 
 from __future__ import annotations
@@ -253,8 +253,9 @@ def check() -> int:
         else:
             problems.append("runtime.zip 里没有 cv2")
 
-    jar = ROOT / "mod" / "build" / "libs" / "shoushi-1.0.0-standalone.jar"
-    if jar.is_file():
+    jars = sorted((ROOT / "mod" / "build" / "libs").glob("shoushi-*-standalone.jar"))
+    if jars:
+        jar = max(jars, key=lambda p: p.stat().st_mtime)
         log(f"standalone jar: {jar.name}  {jar.stat().st_size / 1024 / 1024:.1f} MB")
     else:
         log("standalone jar 还没生成（cd mod && gradle standaloneJar）")

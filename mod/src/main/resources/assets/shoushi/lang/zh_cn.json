@@ -1,6 +1,8 @@
 {
   "key.categories.shoushi": "手势识别",
   "key.shoushi.toggle": "开/关手势识别",
+  "key.shoushi.view_steer": "开/关手控视角",
+  "key.shoushi.preview": "开/关摄像头预览",
 
   "gesture.shoushi.none": "无",
   "gesture.shoushi.fist": "握拳",
@@ -15,7 +17,12 @@
   "hud.shoushi.line": "手势  %s",
   "hud.shoushi.connected": "Python 已连接",
   "hud.shoushi.disconnected": "Python 未连接",
+  "hud.shoushi.view_steer": "手控视角  开",
 
   "msg.shoushi.enabled": "手势识别：开",
-  "msg.shoushi.disabled": "手势识别：关"
+  "msg.shoushi.disabled": "手势识别：关",
+  "msg.shoushi.view_on": "手控视角：开（移动手来转视角）",
+  "msg.shoushi.view_off": "手控视角：关",
+  "msg.shoushi.preview_on": "摄像头预览：显示",
+  "msg.shoushi.preview_off": "摄像头预览：隐藏（手势识别照常）"
 }

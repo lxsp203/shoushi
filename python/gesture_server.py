@@ -2,11 +2,17 @@
 gesture_server.py -- 摄像头 + MediaPipe Hands -> 手势名 -> TCP 广播给 Minecraft mod。
 
 协议（一行一个 JSON，UTF-8，以 \\n 结尾）:
-    {"g": "FIST", "c": 0.86, "h": 1, "ts": 1234.5}
+    {"g": "FIST", "c": 0.86, "m": 0.72, "h": 1, "p": [0.51, 0.62], "pv": 1, "ts": 1234.5}
       g  手势名（见 gestures.GESTURES）
       c  置信度 0~1（滑动窗口里的投票比例）
+      m  裕度 0~1（这个手势离各条阈值有多远；越接近阈值越小）
       h  是否检测到手 (0/1)
+      p  选中那只手的掌心归一化坐标 [x, y]（开 --view-steer 时每帧都发）
+      pv 预览窗口现在是显示(1)还是隐藏(0) —— 游戏端据此决定按 J 时该往哪边切
       ts 采集时间戳（秒，仅调试用）
+
+反向（游戏端 -> 服务端，同样一行一个 JSON）：
+    {"cmd": "preview", "on": false}      开/关预览窗口
 
 Minecraft 端的 Forge mod 作为 TCP 客户端连接 127.0.0.1:8765，所以这里不需要
 任何 WebSocket 库，也不会有额外依赖。
@@ -17,6 +23,15 @@ Minecraft 端的 Forge mod 作为 TCP 客户端连接 127.0.0.1:8765，所以这
     python gesture_server.py --camera 1       # 换摄像头
     python gesture_server.py --simulate       # 不用摄像头，循环发假手势（测 mod 用）
     python gesture_server.py --list-cameras   # 看看有哪些摄像头
+    python gesture_server.py --record hands.jsonl   # 边跑边把手部关键点存下来
+
+调阈值相关（都能在命令行改，不用改代码）:
+    --finger-angle 150        四指伸直的 PIP 夹角下限
+    --thumb-spread 0.45       拇指张开的"拇指尖到食指根 / 手掌"下限
+    --no-require-thumb        张掌不再要求拇指（会复现"鼠标手"误判，仅用于对比实验）
+    --fan-angle 12            张掌额外要求食指/小指张开到这个角度（0 = 关闭）
+    --hand-policy highest     同时看到两只手时挑哪只：highest / largest / first
+    --zone-bottom 0.92        手腕低于这个 y 的手不参与（1.0 = 不过滤）
 
 首次运行会自动下载 hand_landmarker.task 模型（约 8 MB）到 python/models/。
 """
@@ -78,8 +93,24 @@ WINDOW = "Shoushi - MediaPipe Hands (Q to quit)"
 # --------------------------------------------------------------------------- #
 # TCP 服务端（后台线程 + 自带 event loop）
 # --------------------------------------------------------------------------- #
+class PreviewControl:
+    """预览窗口的开关，网络线程写、画面线程读。"""
+
+    def __init__(self, enabled: bool):
+        self._lock = threading.Lock()
+        self._want = bool(enabled)
+
+    def set(self, on: bool) -> None:
+        with self._lock:
+            self._want = bool(on)
+
+    def get(self) -> bool:
+        with self._lock:
+            return self._want
+
+
 class GestureServer(threading.Thread):
-    def __init__(self, host: str = "127.0.0.1", port: int = 8765):
+    def __init__(self, host: str = "127.0.0.1", port: int = 8765, preview: bool = True):
         super().__init__(name="gesture-server", daemon=True)
         self.host = host
         self.port = port
@@ -89,6 +120,8 @@ class GestureServer(threading.Thread):
         self._last_message: Optional[dict] = None
         self._ready = threading.Event()
         self.error: Optional[str] = None
+        # 游戏端可以用 {"cmd":"preview","on":false} 远程关掉预览窗口
+        self.preview = PreviewControl(preview)
 
     # -- 给主线程用 -------------------------------------------------------
     def post(self, message: dict) -> None:
@@ -158,11 +191,16 @@ class GestureServer(threading.Thread):
                 await writer.drain()
             except Exception:
                 pass
+        buffer = b""
         try:
             while True:
                 data = await reader.read(1024)
                 if not data:
                     break
+                buffer += data
+                while b"\n" in buffer:
+                    raw, buffer = buffer.split(b"\n", 1)
+                    self._handle_command(raw)
         except Exception:
             pass
         finally:
@@ -172,6 +210,22 @@ class GestureServer(threading.Thread):
             except Exception:
                 pass
             print(f"[net] 客户端断开 {peer} （剩余 {len(self._clients)} 个）")
+
+    def _handle_command(self, raw: bytes) -> None:
+        """处理游戏端发来的小命令。目前只有开/关预览窗口。"""
+        text = raw.decode("utf-8", "replace").strip()
+        if not text:
+            return
+        try:
+            message = json.loads(text)
+        except Exception:
+            return
+        if not isinstance(message, dict):
+            return
+        if message.get("cmd") == "preview" and "on" in message:
+            on = bool(message.get("on"))
+            self.preview.set(on)
+            print(f"[net] 预览窗口 -> {'显示' if on else '隐藏'}")
 
     async def _broadcast_loop(self) -> None:
         assert self._queue is not None
@@ -256,6 +310,51 @@ def preload_vision() -> None:
     _VISION.update(cv2=cv2, mp=mp, BaseOptions=BaseOptions, vision=vision)
 
 
+def _open_preview(cv2, args: argparse.Namespace) -> bool:
+    """建预览窗口（置顶）。显示不了就返回 False，不影响识别。"""
+    try:
+        cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
+        pw = max(240, int(args.width * args.preview_scale))
+        ph = max(180, int(args.height * args.preview_scale))
+        cv2.resizeWindow(WINDOW, pw, ph)
+        # 置顶，免得被游戏窗口挡住
+        cv2.setWindowProperty(WINDOW, cv2.WND_PROP_TOPMOST, 1)
+        print(f"[cam] 预览窗口 {pw}x{ph}（置顶），按 Q 只隐藏画面、识别继续跑")
+        return True
+    except (AttributeError, cv2.error) as exc:
+        print(f"[cam] 这份 OpenCV 显示不了窗口，预览关掉: {exc}")
+        return False
+
+
+def _thresholds(args: argparse.Namespace) -> "G.Thresholds":
+    """把命令行参数拼成分类器用的 Thresholds。"""
+    base = G.DEFAULT_THRESHOLDS
+    return G.Thresholds(
+        finger_angle=args.finger_angle,
+        finger_span=args.finger_span,
+        thumb_angle=args.thumb_angle,
+        thumb_angle_span=base.thumb_angle_span,
+        thumb_spread=args.thumb_spread,
+        thumb_span=args.thumb_span,
+        pinch_ratio=args.pinch_ratio,
+        pinch_span=base.pinch_span,
+        pinch_reach=args.pinch_reach,
+        pinch_reach_span=base.pinch_reach_span,
+        open_requires_thumb=args.require_thumb,
+        open_fan_angle=args.fan_angle,
+        open_fan_span=base.open_fan_span,
+        require_palm=args.require_palm,
+        palm_sign=args.palm_sign,
+        palm_min=args.palm_min,
+    )
+
+
+def _hand_line(candidate, thresholds) -> str:
+    """一行里同时给出原始法线 nz 和"朝镜头为正"的 facing，方便校准。"""
+    facing = G.palm_facing(candidate.features.face, candidate.handedness, thresholds)
+    return f"{candidate.describe()} facing={facing:+.2f}"
+
+
 def run_camera(args: argparse.Namespace, server: GestureServer) -> None:
     if not _VISION:
         preload_vision()
@@ -270,7 +369,9 @@ def run_camera(args: argparse.Namespace, server: GestureServer) -> None:
     options = vision.HandLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=str(model_path)),
         running_mode=vision.RunningMode.VIDEO,
-        num_hands=1,
+        # 2 只手：鼠标手和举起的手经常同时入镜，只认 1 只的话会被 MediaPipe
+        # 按置信度随便挑一只 —— 那正是"鼠标手被认成张掌"的来源之一。
+        num_hands=args.num_hands,
         min_hand_detection_confidence=args.min_confidence,
         min_hand_presence_confidence=args.min_confidence,
         min_tracking_confidence=0.6,
@@ -299,26 +400,27 @@ def run_camera(args: argparse.Namespace, server: GestureServer) -> None:
 
     print(f"[cam] 摄像头 {args.camera} 已打开  {args.width}x{args.height}")
 
-    show_preview = args.preview
+    show_preview = server.preview.get()
     if show_preview:
-        try:
-            cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
-            pw = max(240, int(args.width * args.preview_scale))
-            ph = max(180, int(args.height * args.preview_scale))
-            cv2.resizeWindow(WINDOW, pw, ph)
-            # 置顶，免得被游戏窗口挡住
-            cv2.setWindowProperty(WINDOW, cv2.WND_PROP_TOPMOST, 1)
-            print(f"[cam] 预览窗口 {pw}x{ph}（置顶），按 Q 退出")
-        except (AttributeError, cv2.error) as exc:
-            print(f"[cam] 这份 OpenCV 显示不了窗口，预览关掉: {exc}")
-            show_preview = False
+        show_preview = _open_preview(cv2, args)
 
     print(f"[net] 等待 mod 连接 127.0.0.1:{args.port} ...")
 
+    thresholds = _thresholds(args)
+    print(f"[hand] 策略={args.hand_policy}  最多 {args.num_hands} 只手  "
+          f"激活区 y<={args.zone_bottom:.2f}  最小手掌={args.min_palm:.3f}")
+    print(f"[thr] {thresholds}")
+
     stabilizer = G.GestureStabilizer(window=args.window, min_votes=args.votes)
+    record = None
+    if args.record:
+        record = open(args.record, "w", encoding="utf-8", newline="\n")
+        print(f"[rec] 手部关键点正在写入 {args.record}")
     started = time.monotonic()
     last_ts_ms = -1
     last_sent = 0.0
+    last_hand_log = ""
+    last_preview_attempt = 0.0
     fps_window: deque = deque(maxlen=30)
 
     try:
@@ -344,55 +446,133 @@ def run_camera(args: argparse.Namespace, server: GestureServer) -> None:
             now = time.monotonic()
             fps_window.append(now)
 
-            gesture = G.NONE
-            features_text = ""
-            handed = "?"
-            landmarks = None
+            # 画面里的每一只手都先算特征，再由 select_hand 挑出"做手势的那只"
+            candidates = []
+            for index, landmarks in enumerate(result.hand_landmarks or []):
+                handedness, score = "?", 0.0
+                if result.handedness and index < len(result.handedness):
+                    entry = result.handedness[index]
+                    if entry:
+                        handedness = entry[0].category_name or "?"
+                        score = float(getattr(entry[0], "score", 0.0) or 0.0)
+                candidates.append(G.HandCandidate(
+                    index, landmarks, G.extract_features(landmarks, thresholds),
+                    handedness, score))
 
-            if result.hand_landmarks:
-                landmarks = result.hand_landmarks[0]
-                gesture, _, feats = G.classify(landmarks)
+            pick = G.select_hand(candidates, args.hand_policy,
+                                 args.zone_bottom, args.min_palm)
+
+            gesture, margin, features_text, handed = G.NONE, 0.0, "", "?"
+            position = None
+            facing = 0.0
+            if pick is not None:
+                gesture, margin, feats = G.classify(pick.landmarks, thresholds, pick.handedness)
                 features_text = feats.describe()
-                if result.handedness and result.handedness[0]:
-                    handed = result.handedness[0][0].category_name or "?"
+                handed = pick.handedness
+                position = G.palm_center(pick.landmarks)
+                facing = G.palm_facing(feats.face, pick.handedness, thresholds)
 
-            changed = stabilizer.update(gesture)
+            # 一进画面 / 换手就打一行，方便肉眼确认"它到底在看哪只手、是正还是反"
+            hand_log = " | ".join(_hand_line(c, thresholds) for c in candidates) or "（没有手）"
+            if hand_log != last_hand_log:
+                picked = "无" if pick is None else f"#{pick.index}"
+                print(f"[hand] 看到 {len(candidates)} 只手，选中 {picked}: {hand_log}")
+                last_hand_log = hand_log
+
+            changed = stabilizer.update(gesture, margin)
             confidence = stabilizer.confidence
 
             if changed is not None:
                 print(f"[gesture] {changed:<10} {G.GESTURE_LABELS.get(changed, '')}"
-                      f"  conf={confidence:.2f}  hand={handed}")
+                      f"  conf={confidence:.2f} margin={stabilizer.margin:.2f} hand={handed}")
                 last_sent = 0.0  # 变化时立即发送
 
-            # 变化时立刻发；平时每 0.5 秒发一次心跳，让 mod 知道连接还活着
-            if now - last_sent >= 0.5:
-                server.post({
+            # 开着手控视角时每帧都发（转向要 30Hz 才跟手）；否则变化时立刻发、
+            # 平时每 0.5 秒发一次心跳，让 mod 知道连接还活着。
+            if args.view_steer or now - last_sent >= 0.5:
+                message = {
                     "g": stabilizer.current,
                     "c": round(confidence, 3),
-                    "h": 1 if landmarks is not None else 0,
+                    "m": round(stabilizer.margin, 3),
+                    "h": 1 if pick is not None else 0,
+                    "pv": 1 if server.preview.get() else 0,
                     "ts": round(now - started, 3),
-                })
+                }
+                if position is not None:
+                    message["p"] = [round(position[0], 4), round(position[1], 4)]
+                server.post(message)
                 last_sent = now
 
+            if record is not None:
+                record.write(json.dumps({
+                    "ts": round(now - started, 3),
+                    "hands": [
+                        {"h": c.handedness, "s": round(c.score, 3),
+                         "lm": [[round(p.x, 5), round(p.y, 5),
+                                 round(float(getattr(p, "z", 0.0) or 0.0), 5)]
+                                for p in c.landmarks]}
+                        for c in candidates
+                    ],
+                    "pick": None if pick is None else pick.index,
+                    "g": gesture, "m": round(margin, 3),
+                    "p": None if position is None else [round(position[0], 4),
+                                                        round(position[1], 4)],
+                }, ensure_ascii=False) + "\n")
+                record.flush()
+
+            # 游戏端按 J、或在窗口上点 X / 按 Q，都会改这个状态。
+            # 建窗口失败时最多一秒重试一次，免得刷屏。
+            want_preview = server.preview.get()
+            if want_preview != show_preview and now - last_preview_attempt >= 1.0:
+                last_preview_attempt = now
+                if want_preview:
+                    show_preview = _open_preview(cv2, args)
+                else:
+                    show_preview = False
+                    try:
+                        cv2.destroyAllWindows()
+                    except Exception:
+                        pass
+
             if show_preview:
-                if landmarks is not None:
-                    _draw_hand(cv2, frame, landmarks)
+                for candidate in candidates:
+                    _draw_hand(cv2, frame, candidate.landmarks,
+                               highlight=pick is not None and candidate.index == pick.index)
                 fps = 0.0
                 if len(fps_window) >= 2:
                     fps = (len(fps_window) - 1) / max(1e-6, fps_window[-1] - fps_window[0])
-                _draw_overlay(cv2, frame, stabilizer.current, confidence, fps,
-                              server.client_count, handed, features_text)
+                _draw_overlay(cv2, frame, stabilizer.current, confidence, stabilizer.margin, fps,
+                              server.client_count, handed, features_text, len(candidates), facing)
                 cv2.imshow(WINDOW, frame)
                 if (cv2.waitKey(1) & 0xFF) in (ord("q"), ord("Q"), 27):
-                    break
-                try:
-                    if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
-                        break
-                except cv2.error:
-                    break
+                    # 按 Q / ESC：隐藏画面，识别继续跑
+                    print("[cam] 预览已隐藏，手势识别继续（游戏里按 J 可再打开）")
+                    server.preview.set(False)
+                    show_preview = False
+                    try:
+                        cv2.destroyAllWindows()
+                    except Exception:
+                        pass
+                else:
+                    try:
+                        closed = cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1
+                    except cv2.error:
+                        closed = True
+                    if closed:
+                        # 点 X 关窗口：就让它关着。以前这里会直接退出（把整个手势服务
+                        # 一起带走），后来改成自动重开（又变成关不掉），现在终于对了。
+                        print("[cam] 预览已关闭，手势识别继续（游戏里按 J 可再打开）")
+                        server.preview.set(False)
+                        show_preview = False
+                        try:
+                            cv2.destroyAllWindows()
+                        except Exception:
+                            pass
     except KeyboardInterrupt:
         print("\n[cam] 收到 Ctrl+C，退出。")
     finally:
+        if record is not None:
+            record.close()
         detector.close()
         cap.release()
         if show_preview:
@@ -402,19 +582,24 @@ def run_camera(args: argparse.Namespace, server: GestureServer) -> None:
                 pass
 
 
-def _draw_hand(cv2, frame, landmarks) -> None:
+def _draw_hand(cv2, frame, landmarks, highlight: bool = True) -> None:
     height, width = frame.shape[:2]
     points = [(int(lm.x * width), int(lm.y * height)) for lm in landmarks]
+    line = (0, 200, 90) if highlight else (90, 90, 90)
     for start, end in HAND_CONNECTIONS:
-        cv2.line(frame, points[start], points[end], (0, 200, 90), 2, cv2.LINE_AA)
+        cv2.line(frame, points[start], points[end], line, 2, cv2.LINE_AA)
     for index, point in enumerate(points):
         radius = 6 if index in FINGERTIPS else 4
-        color = (60, 220, 255) if index in FINGERTIPS else (255, 255, 255)
+        if highlight:
+            color = (60, 220, 255) if index in FINGERTIPS else (255, 255, 255)
+        else:
+            color = (120, 120, 120)
         cv2.circle(frame, point, radius, color, -1, cv2.LINE_AA)
 
 
-def _draw_overlay(cv2, frame, gesture: str, confidence: float, fps: float,
-                  clients: int, handed: str, features_text: str) -> None:
+def _draw_overlay(cv2, frame, gesture: str, confidence: float, margin: float, fps: float,
+                  clients: int, handed: str, features_text: str, hands: int,
+                  facing: float = 0.0) -> None:
     height, width = frame.shape[:2]
     label = f"{gesture}  {G.GESTURE_LABELS.get(gesture, '')}"
     color = (0, 220, 120) if gesture != G.NONE else (110, 110, 110)
@@ -422,8 +607,14 @@ def _draw_overlay(cv2, frame, gesture: str, confidence: float, fps: float,
     cv2.rectangle(frame, (0, 0), (width, 74), (28, 28, 28), -1)
     cv2.putText(frame, label, (12, 34), cv2.FONT_HERSHEY_DUPLEX, 0.9, color, 2, cv2.LINE_AA)
     cv2.putText(frame,
-                f"conf {confidence:.2f}   fps {fps:4.1f}   mod {clients}   hand {handed}",
-                (12, 62), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (200, 200, 200), 1, cv2.LINE_AA)
+                f"conf {confidence:.2f}  margin {margin:.2f}  fps {fps:4.1f}  "
+                f"mod {clients}  hands {hands} {handed}",
+                (12, 62), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1, cv2.LINE_AA)
+    # facing > 0 = 掌心朝镜头，< 0 = 手背朝镜头。调"手背误触"时盯这个数。
+    face_color = (120, 220, 120) if facing > 0 else ((90, 160, 255) if facing < -0.2
+                                                     else (170, 170, 170))
+    cv2.putText(frame, f"face {facing:+.2f}", (width - 118, 62),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.5, face_color, 1, cv2.LINE_AA)
     if features_text:
         cv2.putText(frame, features_text, (12, height - 12),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.42, (160, 160, 160), 1, cv2.LINE_AA)
@@ -507,8 +698,63 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--height", type=int, default=480)
     parser.add_argument("--model", default=None, help="自定义 hand_landmarker.task 路径")
     parser.add_argument("--min-confidence", type=float, default=0.6, help="MediaPipe 检测阈值")
-    parser.add_argument("--window", type=int, default=6, help="平滑窗口帧数")
-    parser.add_argument("--votes", type=int, default=4, help="窗口内需要多少票才确认")
+    parser.add_argument("--window", type=int, default=8, help="平滑窗口帧数")
+    parser.add_argument("--votes", type=int, default=6, help="窗口内需要多少票才确认")
+
+    # --- 选手（画面里有两只手时挑哪只）------------------------------------
+    hand = parser.add_argument_group("选手机制")
+    hand.add_argument("--num-hands", type=int, default=2, choices=(1, 2),
+                      help="让 MediaPipe 最多跟踪几只手（默认 2；只认 1 只时会被鼠标手抢走）")
+    hand.add_argument("--hand-policy", default="highest", choices=G.HAND_POLICIES,
+                      help="多只手时挑哪只：highest=手腕最高 / largest=手掌最大 / first=第 0 只")
+    hand.add_argument("--zone-bottom", type=float, default=0.92,
+                      help="手腕 y 超过这个值的手不参与（1.0 = 不过滤）")
+    hand.add_argument("--min-palm", type=float, default=0.03,
+                      help="手掌尺寸小于这个值的手不参与（太远）")
+
+    # --- 分类阈值（全部可调，不用改代码）----------------------------------
+    thr = parser.add_argument_group("分类阈值")
+    thr.add_argument("--finger-angle", type=float, default=G.DEFAULT_THRESHOLDS.finger_angle,
+                     help="四指伸直的 PIP 夹角下限")
+    thr.add_argument("--finger-span", type=float, default=G.DEFAULT_THRESHOLDS.finger_span,
+                     help="裕度跨度：超过阈值多少才算 1.0 信心")
+    thr.add_argument("--thumb-angle", type=float, default=G.DEFAULT_THRESHOLDS.thumb_angle,
+                     help="拇指伸直的 IP 夹角下限")
+    thr.add_argument("--thumb-spread", type=float, default=G.DEFAULT_THRESHOLDS.thumb_spread,
+                     help="拇指张开的（拇指尖到食指根 / 手掌）下限")
+    thr.add_argument("--thumb-span", type=float, default=G.DEFAULT_THRESHOLDS.thumb_span,
+                     help="拇指张开判据的裕度跨度")
+    thr.add_argument("--pinch-ratio", type=float, default=G.DEFAULT_THRESHOLDS.pinch_ratio,
+                     help="捏合的（拇指尖到食指尖 / 手掌）上限")
+    thr.add_argument("--pinch-reach", type=float, default=G.DEFAULT_THRESHOLDS.pinch_reach,
+                     help="捏合还要求（食指尖到腕 / 手掌）大于这个值")
+    thr.add_argument("--fan-angle", type=float, default=G.DEFAULT_THRESHOLDS.open_fan_angle,
+                     help="张掌额外要求食指/小指张开到这个角度（0 = 关闭）")
+    parser.set_defaults(require_thumb=True)
+    thr.add_argument("--require-thumb", dest="require_thumb", action="store_true",
+                     help="张掌必须带拇指（默认开；关掉会复现'鼠标手'误判）")
+    thr.add_argument("--no-require-thumb", dest="require_thumb", action="store_false",
+                     help="张掌不要求拇指（仅用于对比实验）")
+
+    # --- 掌心朝向（手背摊开也不算手势）------------------------------------
+    palm = parser.add_argument_group("掌心朝向")
+    parser.set_defaults(require_palm=True)
+    palm.add_argument("--require-palm", dest="require_palm", action="store_true",
+                      help="摊开的手必须是掌心朝镜头（默认开）")
+    palm.add_argument("--no-require-palm", dest="require_palm", action="store_false",
+                      help="不管正反面（关掉会复现'手背五根手指也被认成张掌'）")
+    palm.add_argument("--palm-sign", default="auto", choices=("auto", "positive", "negative"),
+                      help="掌心朝镜头时法线的符号：auto 按 MediaPipe 的 Left/Right 自动定")
+    palm.add_argument("--palm-min", type=float, default=G.DEFAULT_THRESHOLDS.palm_min,
+                      help="|facing| 超过这个值才算确定朝里/朝外，防止侧手误杀")
+
+    # --- 手控视角 / 录制 ---------------------------------------------------
+    misc = parser.add_argument_group("手控视角与调试")
+    misc.add_argument("--view-steer", action="store_true",
+                      help="每帧都发掌心坐标（30Hz），给 mod 的'手控视角'用")
+    misc.add_argument("--record", default=None, metavar="PATH",
+                      help="把手部关键点按 JSONL 写进 PATH，用于离线调阈值")
+
     parser.add_argument("--preview", dest="preview", action="store_true",
                         help="显示摄像头预览窗口（默认开）")
     parser.add_argument("--no-preview", dest="preview", action="store_false", help="不显示预览窗口")
@@ -534,7 +780,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         # 放在起线程之前，原因见 preload_vision 的说明
         preload_vision()
 
-    server = GestureServer(args.host, args.port)
+    server = GestureServer(args.host, args.port, preview=args.preview)
     server.start()
     server.wait_ready()
     if server.error:

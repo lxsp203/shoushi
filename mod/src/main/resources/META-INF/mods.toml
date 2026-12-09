@@ -4,13 +4,14 @@ license="MIT"
 
 [[mods]]
 modId="shoushi"
-version="1.0.0"
+version="1.1.0"
 displayName="Shoushi Gesture Control"
 authors="shoushi"
 description='''
-Control Minecraft with hand gestures.
-A Python helper (MediaPipe Hands) watches your webcam and sends gesture names over
-a local TCP socket; this mod turns those gestures into in-game actions.
+Recognises hand gestures with a webcam.
+A Python helper (MediaPipe Hands) watches the camera and sends gesture names over a
+local TCP socket; this mod debounces them and publishes GestureEvent on the Forge
+event bus for addon mods to act on. It performs no vanilla actions by itself.
 Client side only.
 '''
 

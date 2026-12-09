@@ -71,8 +71,8 @@ jar {
 // ---------------------------------------------------------------------------
 // 单 jar（内置 Python 运行时）
 //
-//   gradle build           -> build/libs/shoushi-1.0.0.jar            (25 KB，需要外部 Python)
-//   gradle standaloneJar   -> build/libs/shoushi-1.0.0-standalone.jar (~70 MB，开箱即用)
+//   gradle build           -> build/libs/shoushi-1.1.0.jar            (32 KB，需要外部 Python)
+//   gradle standaloneJar   -> build/libs/shoushi-1.1.0-standalone.jar (~88 MB，开箱即用)
 //
 // runtime.zip 由 tools/build_runtime.py 生成，放在 mod/runtime-dist/ 下。
 // ---------------------------------------------------------------------------

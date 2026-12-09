@@ -1,0 +1,194 @@
+"""
+replay_hands.py -- 回放 `gesture_server.py --record` 录下来的手部关键点，离线调阈值。
+
+为什么需要它：阈值不能靠肉眼猜。录一段真实的手部数据，然后在这个脚本里反复改
+参数看结果，比"改一次代码 -> 重启服务 -> 进游戏试一次"快两个数量级。
+
+用法:
+    python tools\\replay_hands.py hands.jsonl
+    python tools\\replay_hands.py hands.jsonl --thumb-spread 0.50 --fan-angle 12
+    python tools\\replay_hands.py hands.jsonl --no-require-thumb        \\ 复现旧行为对比
+    python tools\\replay_hands.py hands.jsonl --min-margin 0.5 --hand-policy largest
+
+输出里最该看的两行：
+    「被 minMargin 挡掉」   —— 现在的阈值是不是把好姿势也挡了
+    「四指伸直但没算成张掌」 —— 这就是防误触真正拦下来的帧数
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter, defaultdict
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Optional
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "python"))
+
+import gestures as G
+
+
+@dataclass
+class LM:
+    x: float
+    y: float
+    z: float = 0.0
+
+
+def _thresholds(args: argparse.Namespace) -> G.Thresholds:
+    base = G.DEFAULT_THRESHOLDS
+    return G.Thresholds(
+        finger_angle=args.finger_angle,
+        finger_span=args.finger_span,
+        thumb_angle=base.thumb_angle,
+        thumb_angle_span=base.thumb_angle_span,
+        thumb_spread=args.thumb_spread,
+        thumb_span=args.thumb_span,
+        pinch_ratio=base.pinch_ratio,
+        pinch_span=base.pinch_span,
+        pinch_reach=base.pinch_reach,
+        pinch_reach_span=base.pinch_reach_span,
+        open_requires_thumb=args.require_thumb,
+        open_fan_angle=args.fan_angle,
+        open_fan_span=base.open_fan_span,
+        require_palm=args.require_palm,
+        palm_sign=args.palm_sign,
+        palm_min=args.palm_min,
+    )
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="回放手部关键点，离线看分类阈值的效果",
+                                     allow_abbrev=False)
+    parser.add_argument("path", help="--record 产出的 JSONL")
+    parser.add_argument("--finger-angle", type=float, default=G.DEFAULT_THRESHOLDS.finger_angle)
+    parser.add_argument("--finger-span", type=float, default=G.DEFAULT_THRESHOLDS.finger_span)
+    parser.add_argument("--thumb-spread", type=float, default=G.DEFAULT_THRESHOLDS.thumb_spread)
+    parser.add_argument("--thumb-span", type=float, default=G.DEFAULT_THRESHOLDS.thumb_span)
+    parser.add_argument("--fan-angle", type=float, default=G.DEFAULT_THRESHOLDS.open_fan_angle,
+                        help="张掌额外要求食指/小指张开到的角度（0 = 关闭）")
+    parser.set_defaults(require_thumb=True)
+    parser.add_argument("--require-thumb", dest="require_thumb", action="store_true")
+    parser.add_argument("--no-require-thumb", dest="require_thumb", action="store_false")
+    parser.add_argument("--hand-policy", default="highest", choices=G.HAND_POLICIES)
+    parser.add_argument("--zone-bottom", type=float, default=0.92)
+    parser.add_argument("--min-palm", type=float, default=0.03)
+    parser.add_argument("--min-margin", type=float, default=0.35,
+                        help="只统计；用来看有多少帧会被 mod 端的 minMargin 挡掉")
+    parser.set_defaults(require_palm=True)
+    parser.add_argument("--require-palm", dest="require_palm", action="store_true",
+                        help="摊开的手必须是掌心朝镜头（默认开）")
+    parser.add_argument("--no-require-palm", dest="require_palm", action="store_false")
+    parser.add_argument("--palm-sign", default="auto", choices=("auto", "positive", "negative"))
+    parser.add_argument("--palm-min", type=float, default=G.DEFAULT_THRESHOLDS.palm_min)
+    args = parser.parse_args(argv)
+
+    source = Path(args.path)
+    if not source.is_file():
+        print(f"找不到 {source}", file=sys.stderr)
+        return 1
+
+    thresholds = _thresholds(args)
+    without_palm = replace(thresholds, require_palm=False)
+    frames = 0
+    with_hand = 0
+    picked = 0
+    two_hands = 0
+    distribution: Counter = Counter()
+    margins: dict[str, list[float]] = defaultdict(list)
+    open_like = 0
+    open_like_pass = 0
+    rejected: Counter = Counter()
+    palm_blocked = 0
+    palm_blocked_as: Counter = Counter()
+
+    with source.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            frames += 1
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+            hands = row.get("hands") or []
+            if not hands:
+                continue
+            with_hand += 1
+            if len(hands) > 1:
+                two_hands += 1
+
+            candidates = []
+            for index, hand in enumerate(hands):
+                landmarks = [LM(*point) for point in hand["lm"]]
+                candidates.append(G.HandCandidate(
+                    index, landmarks, G.extract_features(landmarks, thresholds),
+                    hand.get("h", "?"), float(hand.get("s", 0.0))))
+
+            chosen = G.select_hand(candidates, args.hand_policy,
+                                   args.zone_bottom, args.min_palm)
+            if chosen is None:
+                continue
+            picked += 1
+
+            gesture, margin, features = G.classify(chosen.landmarks, thresholds,
+                                                   chosen.handedness)
+            distribution[gesture] += 1
+            margins[gesture].append(margin)
+
+            # 掌心朝里但被"手背朝镜头"挡掉的那部分 —— 这就是防误触真正拦下来的量
+            if args.require_palm and features.count >= 2:
+                facing = G.palm_facing(features.face, chosen.handedness, thresholds)
+                if facing < -thresholds.palm_min:
+                    palm_blocked += 1
+                    palm_blocked_as[G.classify(chosen.landmarks, without_palm,
+                                               chosen.handedness)[0]] += 1
+
+            if all(features.extended[1:]):
+                open_like += 1
+                if gesture == G.OPEN_PALM:
+                    open_like_pass += 1
+            if gesture != G.NONE and margin < args.min_margin:
+                rejected[gesture] += 1
+
+    if frames == 0:
+        print("文件是空的")
+        return 1
+
+    print(f"文件 {source}")
+    print(f"  总帧数         {frames}")
+    print(f"  画面里有手     {with_hand}  ({with_hand * 100 // max(1, frames)}%)")
+    print(f"  同时两只手     {two_hands}")
+    print(f"  选中一只手     {picked}")
+    print(f"  被激活区/手掌尺寸丢掉 {with_hand - picked}")
+    print()
+
+    print(f"{'手势':<12}{'帧数':>7}{'占比':>7}{'裕度均值':>9}{'裕度最小':>9}{'被 minMargin 挡':>16}")
+    for gesture, count in distribution.most_common():
+        values = margins[gesture]
+        share = count * 100.0 / max(1, picked)
+        print(f"{gesture:<12}{count:>7}{share:>6.1f}%{sum(values) / len(values):>9.2f}"
+              f"{min(values):>9.2f}{rejected.get(gesture, 0):>16}")
+
+    print()
+    print(f"被 minMargin={args.min_margin:.2f} 挡掉的帧：{sum(rejected.values())}")
+    print(f"被掌心朝向挡掉的帧：{palm_blocked}")
+    if palm_blocked:
+        detail = " / ".join(f"{g} {n}" for g, n in palm_blocked_as.most_common() if g != G.NONE)
+        print(f"  它们本来会被认成：{detail or '（都是 NONE，没影响）'}")
+    if open_like:
+        blocked = open_like - open_like_pass
+        print(f"四指伸直但没算成张掌：{blocked} / {open_like} 帧"
+              f"（{blocked * 100.0 / open_like:.1f}%）—— 防误触真正拦下来的量")
+    else:
+        print("没有出现过'四指伸直'的帧，这段数据里应该没有张掌姿势")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

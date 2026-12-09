@@ -26,7 +26,7 @@ import java.util.zip.ZipInputStream;
 public final class PythonRuntime {
 
     /** 运行时内容变了就把它 +1，mod 会自动重新解压。 */
-    public static final String RUNTIME_VERSION = "2";
+    public static final String RUNTIME_VERSION = "3";
 
     private static final String MARKER = "runtime.version";
     private static final int BUFFER = 1 << 16;
@@ -101,8 +101,12 @@ public final class PythonRuntime {
      * 游戏一没就自己退出，不会留下孤儿进程。注意**不能**用"读 stdin 等 EOF"来实现 ——
      * 在 Windows 上那样会一直占着 GIL 把解释器冻住（实测 import cv2 直接卡死）。
      * 另外 JVM 这边还注册了 shutdown hook 兜底。
+     *
+     * <p>{@code --view-steer} 是无条件下发的：开着它 Python 才会每帧带一个掌心坐标，
+     * 不然游戏里按 H 打开手控视角也收不到数据。代价只是 30 Hz 的几十字节小包。
      */
-    public static Process start(Path runtimeDir, int port, Path logFile, boolean preview) throws IOException {
+    public static Process start(Path runtimeDir, int port, Path logFile, boolean preview,
+                                int window, int votes) throws IOException {
         Path exe = runtimeDir.resolve("python.exe");
         Path appDir = runtimeDir.resolve("app");
         Path script = appDir.resolve("gesture_server.py");
@@ -126,7 +130,10 @@ public final class PythonRuntime {
                 script.toString(),
                 preview ? "--preview" : "--no-preview",
                 "--parent-pid", Long.toString(ProcessHandle.current().pid()),
-                "--port", Integer.toString(port));
+                "--port", Integer.toString(port),
+                "--window", Integer.toString(window),
+                "--votes", Integer.toString(votes),
+                "--view-steer");
         builder.directory(appDir.toFile());
         builder.redirectErrorStream(true);
         builder.redirectOutput(ProcessBuilder.Redirect.to(logFile.toFile()));

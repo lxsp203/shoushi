@@ -1,12 +1,16 @@
 package com.shoushi.gesture.client;
 
 import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.shoushi.gesture.Gesture;
@@ -29,14 +33,24 @@ public final class GestureClient {
     private Thread thread;
     private volatile boolean running;
     private volatile Socket socket;
+    private volatile Writer out;
     private volatile int port = 8765;
 
     private volatile Gesture gesture = Gesture.NONE;
     private volatile float confidence = 0.0F;
+    private volatile float margin = 0.0F;
     private volatile boolean handVisible;
     private volatile boolean connected;
     private volatile long lastPacketAt;
     private volatile String lastError = "";
+
+    /** 掌心在归一化画面里的坐标（0~0.5~1），手控视角用。 */
+    private volatile float handX = 0.5F;
+    private volatile float handY = 0.5F;
+    private volatile long handAt;
+
+    /** Python 端预览窗口现在是显示还是隐藏（由心跳里的 pv 字段同步）。 */
+    private volatile boolean previewVisible = true;
 
     /** 必须写死 IPv4 回环。
      *
@@ -104,6 +118,10 @@ public final class GestureClient {
                 connected = true;
                 lastError = "";
 
+                Writer outgoing = new BufferedWriter(
+                        new OutputStreamWriter(candidate.getOutputStream(), StandardCharsets.UTF_8));
+                out = outgoing;
+
                 try (BufferedReader reader = new BufferedReader(
                         new InputStreamReader(candidate.getInputStream(), StandardCharsets.UTF_8))) {
                     String line;
@@ -115,6 +133,7 @@ public final class GestureClient {
                 lastError = e.getClass().getSimpleName()
                         + (e.getMessage() == null ? "" : (": " + e.getMessage()));
             } finally {
+                out = null;
                 connected = false;
                 closeQuietly(candidate);
                 if (socket == candidate) {
@@ -146,12 +165,28 @@ public final class GestureClient {
             if (obj.has("c")) {
                 confidence = obj.get("c").getAsFloat();
             }
+            if (obj.has("m")) {
+                margin = obj.get("m").getAsFloat();
+            }
             if (obj.has("h")) {
                 handVisible = obj.get("h").getAsInt() != 0;
             }
-            lastPacketAt = System.currentTimeMillis();
+            if (obj.has("pv")) {
+                previewVisible = obj.get("pv").getAsInt() != 0;
+            }
+            if (obj.has("p") && obj.get("p").isJsonArray()) {
+                JsonArray point = obj.getAsJsonArray("p");
+                if (point.size() >= 2) {
+                    handX = point.get(0).getAsFloat();
+                    handY = point.get(1).getAsFloat();
+                    handAt = System.currentTimeMillis();
+                }
+            }
         } catch (RuntimeException e) {
             lastError = "bad packet: " + e.getMessage();
+        } finally {
+            // 包到了就算活着 —— 即使这一条解析失败，也别让 staleMs 误判成断流
+            lastPacketAt = System.currentTimeMillis();
         }
     }
 
@@ -165,6 +200,27 @@ public final class GestureClient {
         }
     }
 
+    /**
+     * 往 Python 端发一行命令（目前用来开关预览窗口）。没连上就返回 false。
+     *
+     * <p>协议是"服务端只发、客户端只收"，这里是唯一的反向通道，保持同一份 JSON 行格式。
+     */
+    public boolean send(String json) {
+        Writer writer = out;
+        if (writer == null || !connected) {
+            return false;
+        }
+        try {
+            writer.write(json);
+            writer.write('\n');
+            writer.flush();
+            return true;
+        } catch (IOException e) {
+            lastError = "send failed: " + e.getMessage();
+            return false;
+        }
+    }
+
     // ------------------------------------------------------------------ 只读视图
     public Gesture gesture() {
         return gesture;
@@ -172,6 +228,11 @@ public final class GestureClient {
 
     public float confidence() {
         return confidence;
+    }
+
+    /** 这个手势离判定阈值有多远（0 = 压在阈值上，1 = 很稳）。 */
+    public float margin() {
+        return margin;
     }
 
     public boolean handVisible() {
@@ -194,5 +255,26 @@ public final class GestureClient {
     public boolean isFresh(long maxAgeMs) {
         long last = lastPacketAt;
         return last != 0L && System.currentTimeMillis() - last <= maxAgeMs;
+    }
+
+    /** 掌心坐标是不是刚更新过（手控视角用，比 isFresh 严得多）。 */
+    public boolean handFresh(long maxAgeMs) {
+        long last = handAt;
+        return last != 0L && System.currentTimeMillis() - last <= maxAgeMs;
+    }
+
+    /** 掌心在归一化画面里的 x（0 左 1 右）。 */
+    public float handX() {
+        return handX;
+    }
+
+    /** 掌心在归一化画面里的 y（0 上 1 下）。 */
+    public float handY() {
+        return handY;
+    }
+
+    /** Python 端预览窗口当前是不是显示着。 */
+    public boolean previewVisible() {
+        return previewVisible;
     }
 }

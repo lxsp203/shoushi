@@ -82,7 +82,8 @@ public final class GestureService {
         // 3) 起进程
         try {
             Path log = home.resolve("gesture-server.log");
-            Process process = PythonRuntime.start(runtimeDir, port, log, Config.preview());
+            Process process = PythonRuntime.start(runtimeDir, port, log, Config.preview(),
+                    Config.window(), Config.votes());
             ShoushiMod.LOG.info("[shoushi] 内置手势服务已启动 (pid={})，日志: {}", process.pid(), log);
         } catch (Exception e) {
             ShoushiMod.LOG.error("[shoushi] 启动内置手势服务失败", e);

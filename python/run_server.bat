@@ -11,7 +11,9 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 
-".venv\Scripts\python.exe" gesture_server.py %*
+:: --view-steer：每帧把手心坐标也发出去，游戏里按 H 才有"手控视角"可玩。
+:: 不想开也可以在命令行里自己传参数覆盖（后面的参数优先）。
+".venv\Scripts\python.exe" gesture_server.py --view-steer %*
 
 echo.
 echo 服务已退出。

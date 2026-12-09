@@ -30,6 +30,12 @@ import net.minecraftforge.fml.common.Mod;
  *
  * <p>所以游戏里的手感就是：<b>摆出张掌 = 苍往前推，手放下 = 苍停住</b>，
  * 和动画里「按住推出去、松手定点」完全一致。
+ *
+ * <p>另外两处体贴：
+ * <ul>
+ *   <li>出手前如果玩家本来就在用别的东西（吃东西、拉弓），不抢；</li>
+ *   <li>STOP 时把快捷栏切回原来那格 —— 万一误触了，至少手上的东西不会被换走。</li>
+ * </ul>
  */
 @Mod.EventBusSubscriber(modid = ShoushiJujutsu.MODID, value = Dist.CLIENT,
         bus = Mod.EventBusSubscriber.Bus.FORGE)
@@ -44,6 +50,10 @@ public final class BlueCastHandler {
     private static final Gesture TRIGGER = Gesture.OPEN_PALM;
 
     private static boolean casting;
+    /** 我们为这次施法切过去的格子（-1 = 没切过）。 */
+    private static int castingSlot = -1;
+    /** 施法前玩家所在的格子，STOP 时切回去。 */
+    private static int previousSlot = -1;
 
     private BlueCastHandler() {
     }
@@ -62,6 +72,7 @@ public final class BlueCastHandler {
                 casting = false;
                 event.setHandled();
             }
+            restoreSlot(mc);
             return;
         }
 
@@ -70,6 +81,10 @@ public final class BlueCastHandler {
             return;
         }
         if (!ModList.get().isLoaded(ShoushiJujutsu.JUJUTSU_MODID)) {
+            return;
+        }
+        // 正在用别的东西（吃/喝/拉弓）：别抢，这一下让给玩家自己
+        if (mc.player.isUsingItem() && !isHoldingBlue(mc.player)) {
             return;
         }
 
@@ -83,9 +98,33 @@ public final class BlueCastHandler {
 
         event.setHandled();
 
-        selectSlot(mc, slot);
+        if (mc.player.getInventory().selected != slot) {
+            previousSlot = mc.player.getInventory().selected;
+            castingSlot = slot;
+            selectSlot(mc, slot);
+        }
         mc.options.keyUse.setDown(true);
         casting = true;
+    }
+
+    private static boolean isHoldingBlue(Player player) {
+        ItemStack stack = player.getMainHandItem();
+        return !stack.isEmpty() && BLUE.equals(BuiltInRegistries.ITEM.getKey(stack.getItem()));
+    }
+
+    /** 收起手势时把快捷栏切回施法前那格（前提是玩家没自己换过）。 */
+    private static void restoreSlot(Minecraft mc) {
+        if (castingSlot < 0 || mc.player == null) {
+            castingSlot = -1;
+            previousSlot = -1;
+            return;
+        }
+        if (mc.player.getInventory().selected == castingSlot && previousSlot >= 0
+                && previousSlot < HOTBAR_SIZE) {
+            selectSlot(mc, previousSlot);
+        }
+        castingSlot = -1;
+        previousSlot = -1;
     }
 
     /** 在快捷栏 0-8 格里找苍。 */

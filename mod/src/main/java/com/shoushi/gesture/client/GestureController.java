@@ -13,17 +13,25 @@ import net.minecraftforge.common.MinecraftForge;
  * <p>这个 mod 不再自带任何"原版动作"。它只做三件事：
  * <ol>
  *   <li>Python 端已经做过滑动窗口投票；</li>
- *   <li>这里再要求同一个手势稳定保持 {@code stableMs} 毫秒，才发 START；</li>
- *   <li>打开任何 GUI、关掉开关、或者断流时，立刻补一个 STOP。</li>
+ *   <li>这里再卡两道门槛 —— 投票比例 {@code minConfidence} 和"姿势离阈值多远"
+ *       {@code minMargin} —— 然后要求同一个手势稳定保持 {@code stableMs} 毫秒；</li>
+ *   <li>手势结束、打开任何 GUI、关掉开关、或者断流时，立刻补一个 STOP，
+ *       并且在 {@code cooldownMs} 内不再接同一个手势。</li>
  * </ol>
  *
  * <p>START / STOP 一定成对，所以附属 mod 可以用它来做"按住"类技能。
  */
 public final class GestureController {
 
+    private static final float EPSILON = 1.0E-4F;
+
     private static Gesture candidate = Gesture.NONE;
     private static long candidateSince;
     private static Gesture activeGesture = Gesture.NONE;
+
+    /** 刚结束的那个手势，在 cooldownUntil 之前不再接。 */
+    private static Gesture cooldownGesture = Gesture.NONE;
+    private static long cooldownUntil;
 
     private GestureController() {
     }
@@ -44,28 +52,37 @@ public final class GestureController {
 
         Gesture target = Gesture.NONE;
         Gesture raw = client.gesture();
-        if (raw != Gesture.NONE && client.confidence() + 1.0E-4F >= (float) Config.minConfidence()) {
+        if (raw != Gesture.NONE
+                && client.confidence() + EPSILON >= (float) Config.minConfidence()
+                && client.margin() + EPSILON >= (float) Config.minMargin()) {
             target = raw;
         }
 
         long now = System.currentTimeMillis();
+
+        // 冷却：刚结束的那个手势，短时间内不再接一次 —— 手抖一下不会连发
+        if (target != Gesture.NONE && target == cooldownGesture && now < cooldownUntil) {
+            target = Gesture.NONE;
+        }
+
         if (target != candidate) {
             candidate = target;
             candidateSince = now;
         }
 
         if (now - candidateSince >= Config.stableMs() && candidate != activeGesture) {
-            fireChange(candidate);
+            fireChange(candidate, now);
         }
     }
 
     /** 手势真的换了：先 STOP 旧的，再 START 新的。 */
-    private static void fireChange(Gesture next) {
+    private static void fireChange(Gesture next, long now) {
         Gesture previous = activeGesture;
         activeGesture = next;
 
         if (previous != Gesture.NONE) {
             MinecraftForge.EVENT_BUS.post(new GestureEvent(previous, GestureEvent.Phase.STOP));
+            startCooldown(previous, now);
         }
         if (next != Gesture.NONE) {
             MinecraftForge.EVENT_BUS.post(new GestureEvent(next, GestureEvent.Phase.START));
@@ -79,14 +96,31 @@ public final class GestureController {
         }
         if (activeGesture != Gesture.NONE) {
             MinecraftForge.EVENT_BUS.post(new GestureEvent(activeGesture, GestureEvent.Phase.STOP));
+            startCooldown(activeGesture, System.currentTimeMillis());
         }
         activeGesture = Gesture.NONE;
         candidate = Gesture.NONE;
         candidateSince = 0L;
     }
 
+    private static void startCooldown(Gesture gesture, long now) {
+        cooldownGesture = gesture;
+        cooldownUntil = now + Config.cooldownMs();
+    }
+
     /** 当前正在生效的手势，给 HUD 用。 */
     public static Gesture activeGesture() {
         return activeGesture;
+    }
+
+    /** 这个手势现在是不是还在冷却里（给附属 mod 和 HUD 参考用）。 */
+    public static boolean isCoolingDown(Gesture gesture) {
+        return gesture != Gesture.NONE && gesture == cooldownGesture
+                && System.currentTimeMillis() < cooldownUntil;
+    }
+
+    /** 距离冷却结束还有多少毫秒（0 表示没在冷却）。 */
+    public static long cooldownRemaining() {
+        return Math.max(0L, cooldownUntil - System.currentTimeMillis());
     }
 }

@@ -1,6 +1,8 @@
 {
   "key.categories.shoushi": "Shoushi Gesture Control",
   "key.shoushi.toggle": "Toggle Gesture Detection",
+  "key.shoushi.view_steer": "Toggle Hand-Steered Camera",
+  "key.shoushi.preview": "Toggle Camera Preview",
 
   "gesture.shoushi.none": "None",
   "gesture.shoushi.fist": "Fist",
@@ -15,7 +17,12 @@
   "hud.shoushi.line": "Gesture  %s",
   "hud.shoushi.connected": "Python connected",
   "hud.shoushi.disconnected": "Python not connected",
+  "hud.shoushi.view_steer": "Hand camera  ON",
 
   "msg.shoushi.enabled": "Gesture detection: ON",
-  "msg.shoushi.disabled": "Gesture detection: OFF"
+  "msg.shoushi.disabled": "Gesture detection: OFF",
+  "msg.shoushi.view_on": "Hand-steered camera: ON (move your hand to look around)",
+  "msg.shoushi.view_off": "Hand-steered camera: OFF",
+  "msg.shoushi.preview_on": "Camera preview: shown",
+  "msg.shoushi.preview_off": "Camera preview: hidden (recognition keeps running)"
 }

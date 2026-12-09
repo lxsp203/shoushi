@@ -31,12 +31,30 @@ public final class ClientSetup {
             GLFW.GLFW_KEY_G,
             "key.categories.shoushi");
 
+    /** 默认 H 键：开/关"手控视角"。 */
+    public static final KeyMapping VIEW_STEER = new KeyMapping(
+            "key.shoushi.view_steer",
+            KeyConflictContext.IN_GAME,
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_H,
+            "key.categories.shoushi");
+
+    /** 默认 J 键：开/关摄像头预览窗口。 */
+    public static final KeyMapping PREVIEW = new KeyMapping(
+            "key.shoushi.preview",
+            KeyConflictContext.IN_GAME,
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_J,
+            "key.categories.shoushi");
+
     private ClientSetup() {
     }
 
     @SubscribeEvent
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(TOGGLE);
+        event.register(VIEW_STEER);
+        event.register(PREVIEW);
     }
 
     @SubscribeEvent
@@ -50,9 +68,11 @@ public final class ClientSetup {
     public static void onClientSetup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
             Config.loadRuntimeState();
+            ViewSteering.loadRuntimeState();
             GestureClient.get().start(Config.port());
             GestureService.boot(Minecraft.getInstance().gameDirectory.toPath());
-            ShoushiMod.LOG.info("[shoushi] gesture client started, port {}", Config.port());
+            ShoushiMod.LOG.info("[shoushi] gesture client started, {}",
+                    String.join(" ", Config.describe()));
         });
     }
 }
