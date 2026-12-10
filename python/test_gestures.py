@@ -374,6 +374,17 @@ def main() -> int:
     failures += 0 if ok else 1
     print(f"{'OK ' if ok else 'FAIL'}  普通握拳（ring 也蜷）-> {got}（仍是握拳）")
 
+    # 视频版茈：食指/中指伸直并拢、拇指捏住、无名/小指伸直、手背朝镜头
+    video = replace(base,
+                    extended=(True, False, False, True, True),
+                    angles=(base.angles[0], 139.0, 138.0, 160.0, 165.0),
+                    curls=(base.curls[0], 0.96, 0.95, 1.00, 1.00),
+                    pinch_ratio=0.40, thumb_spread=1.50, spread=5.0, face=-0.25)
+    got, margin, _ = G.classify_features(video, "Left")
+    ok = got == G.PURPLE and margin >= MIN_EXPECTED_MARGIN
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  视频版茈（手背朝镜头、拇指捏住）-> {got}（裕度 {margin:.2f}）")
+
     print("\n== 特征稳健性 ==")
     for name, lms, expected in (("张掌", OPEN_HAND, G.OPEN_PALM),
                                 ("握拳", CASES[0][1], G.FIST),

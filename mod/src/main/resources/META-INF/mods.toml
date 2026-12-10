@@ -4,7 +4,7 @@ license="MIT"
 
 [[mods]]
 modId="shoushi"
-version="1.2.0"
+version="1.4.0"
 displayName="Shoushi Gesture Control"
 authors="shoushi"
 description='''

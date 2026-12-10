@@ -529,6 +529,24 @@ def classify_features(f: HandFeatures,
     thumb, index, middle, ring, pinky = f.extended
     angles = f.angles
 
+    # 视频版茈（2026-12-10 实机）：食指/中指伸直并拢（a1/a2 > 130、v <= 12），
+    # 拇指贴着/捏住它们（pinch <= 0.80、thumb_spread >= 1.00），无名/小指伸直。
+    # 这个姿势常常是手背朝镜头（facing ≈ -0.25），所以必须放在掌心门之前。
+    if (f.angles[1] > 130.0 and f.angles[2] > 130.0
+            and f.spread <= 12.0
+            and f.pinch_ratio <= 0.80
+            and f.thumb_spread >= 1.00
+            and f.angles[3] > 120.0 and f.angles[4] > 120.0
+            and f.curls[3] > 0.80 and f.curls[4] > 0.75):
+        return PURPLE, _clamp01(min(
+            _up(f.angles[1], 130.0, 15.0), _up(f.angles[2], 130.0, 15.0),
+            _down(f.spread, 12.0, 6.0),
+            _down(f.pinch_ratio, 0.80, 0.20),
+            _up(f.thumb_spread, 1.00, 0.30),
+            _up(f.angles[3], 120.0, 20.0), _up(f.angles[4], 120.0, 20.0),
+            _up(f.curls[3], 0.80, 0.10), _up(f.curls[4], 0.75, 0.10),
+        )), f
+
     # 手背朝镜头：摊开的手一律不做判定。
     # 手背摊开时四指角度、拇指张开度都和真张掌一模一样，纯几何区分不了 ——
     # 掌心法线的朝向是唯一的信息。握拳/捏合这类"蜷起来"的姿势法线不可靠，不参与。

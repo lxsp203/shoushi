@@ -11,6 +11,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
@@ -22,9 +23,10 @@ import net.minecraftforge.fml.common.Mod;
  * 紫色光球就在拇指和两指的捏合处。它和无量（食指+中指伸直、无名/小指蜷起）是
  * 完全相反的指型，所以不会混。
  *
- * <p>和苍/赫一样按住右键：START 切到 {@code jujutsuvfx:purple} 并按下，
- * STOP 松开。juju 的 {@code SkillItem.releaseUsing} 对 PURPLE 走
- * {@code releasePurple}，所以“松开收手”的语义和苍/赫一致。
+ * <p><b>识别即释放，不跟手势松手：</b>START 切到 {@code jujutsuvfx:purple} 并按下右键，
+ * 按 juju 的 {@code CHARGE_TICKS=32} 蓄满后自动松开，触发 {@code releasePurple}，
+ * 再等 {@code VISIBLE_TICKS=122} 的茈动画播完才切回原快捷栏。
+ * STOP 不打断——手稍微动一下/提前放下，已经开始的茈照样播完。
  */
 @Mod.EventBusSubscriber(modid = ShoushiJujutsu.MODID, value = Dist.CLIENT,
         bus = Mod.EventBusSubscriber.Bus.FORGE)
@@ -39,9 +41,16 @@ public final class PurpleCastHandler {
     /** 茈要绑定的手势：拇指压两指、无名/小指伸直。 */
     private static final Gesture TRIGGER = Gesture.PURPLE;
 
+    /** juju 的茈蓄力：UnlimitedPurpleTiming.CHARGE_TICKS = 32；多给 1 tick 保证蓄满。 */
+    private static final int CHARGE_TICKS = 33;
+    /** juju 的茈可见动画：UnlimitedPurpleTiming.VISIBLE_TICKS = 122（约 6.1 秒）。 */
+    private static final int ANIMATION_TICKS = 122;
+
     private static boolean casting;
     private static int castingSlot = -1;
     private static int previousSlot = -1;
+    private static int releaseIn = -1;
+    private static int restoreIn = -1;
 
     private PurpleCastHandler() {
     }
@@ -55,13 +64,9 @@ public final class PurpleCastHandler {
         Minecraft mc = Minecraft.getInstance();
 
         if (event.getStage() == GestureEvent.Phase.STOP) {
-            if (casting) {
-                mc.options.keyUse.setDown(false);
-                casting = false;
-                event.setHandled();
-                ShoushiJujutsu.LOG.info("[shoushi-jujutsu] 茈 STOP（松开右键）");
-            }
-            restoreSlot(mc);
+            // 不松开、不切回：让已经开始的茈把动画播完；真正的释放由 tick 定时器做。
+            event.setHandled();
+            ShoushiJujutsu.LOG.info("[shoushi-jujutsu] 茈 STOP（不打断，动画继续）");
             return;
         }
 
@@ -94,7 +99,40 @@ public final class PurpleCastHandler {
         }
         mc.options.keyUse.setDown(true);
         casting = true;
-        ShoushiJujutsu.LOG.info("[shoushi-jujutsu] 茈 START（slot={}，按住右键）", slot);
+        releaseIn = CHARGE_TICKS;
+        restoreIn = -1;
+        ShoushiJujutsu.LOG.info("[shoushi-jujutsu] 茈 START（slot={}，蓄力 {}t 后自动释放）",
+                slot, CHARGE_TICKS);
+    }
+
+    /**
+     * 茈的定时器：蓄满自动松开，动画播完再切回快捷栏。
+     *
+     * <p>STOP 不会取消这里 —— 手提前放下也照样释放、播完。
+     */
+    @SubscribeEvent
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (releaseIn > 0) {
+            releaseIn--;
+            if (releaseIn == 0) {
+                mc.options.keyUse.setDown(false);
+                casting = false;
+                restoreIn = ANIMATION_TICKS;
+                ShoushiJujutsu.LOG.info(
+                        "[shoushi-jujutsu] 茈 蓄力完成，释放；动画 {}t 后切回", ANIMATION_TICKS);
+            }
+        }
+        if (restoreIn > 0) {
+            restoreIn--;
+            if (restoreIn == 0) {
+                restoreSlot(mc);
+                ShoushiJujutsu.LOG.info("[shoushi-jujutsu] 茈 动画结束，切回原快捷栏");
+            }
+        }
     }
 
     private static boolean isHoldingPurple(Player player) {

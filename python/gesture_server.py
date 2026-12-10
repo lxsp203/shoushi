@@ -466,6 +466,7 @@ def run_camera(args: argparse.Namespace, server: GestureServer) -> None:
     complex_gesture = G.NONE
     complex_since = started
     last_report = G.NONE
+    last_report_at = started
     fps_window: deque = deque(maxlen=30)
 
     try:
@@ -530,10 +531,19 @@ def run_camera(args: argparse.Namespace, server: GestureServer) -> None:
                 handed = pick.handedness
                 position = G.palm_center(pick.landmarks)
                 if args.max_motion > 0.0 and motion > args.max_motion:
-                    # 手还在动：这一帧不算手势，平滑历史也清掉，等停稳再确认
-                    history.clear()
-                    features_text = "moving"
-                    facing = G.palm_facing(pick.features.face, handed, thresholds)
+                    # 手还在动：普通手势这一帧不算，清平滑历史等停稳。
+                    # 但 PURPLE / VOID 是“按住”的复杂手势：轻轻挪一下就把历史清掉、
+                    # 逼成 NONE，会让已经放出去的技能断掉。按住期间保留历史继续分类，
+                    # 由稳定器（6/8 帧）决定要不要真的换手势。
+                    if stabilizer.current in (G.PURPLE, G.VOID):
+                        feats = G.smooth_features(history, thresholds)
+                        gesture, margin, _ = G.classify_features(feats, handed, thresholds)
+                        features_text = feats.describe()
+                        facing = G.palm_facing(feats.face, handed, thresholds)
+                    else:
+                        history.clear()
+                        features_text = "moving"
+                        facing = G.palm_facing(pick.features.face, handed, thresholds)
                 else:
                     feats = G.smooth_features(history, thresholds)
                     gesture, margin, _ = G.classify_features(feats, handed, thresholds)
@@ -571,8 +581,14 @@ def run_camera(args: argparse.Namespace, server: GestureServer) -> None:
             if current in (G.VOID, G.PURPLE) \
                     and (now - complex_since) * 1000.0 < args.complex_hold_ms:
                 report = G.NONE
+            # 已经报出去的茈/无量，允许短暂抖动：400ms 内 report 先保持，
+            # 避免“稍微动一下”就 STOP；超过 400ms 才真的松开。
+            if report == G.NONE and last_report in (G.VOID, G.PURPLE) \
+                    and (now - last_report_at) * 1000.0 < args.complex_release_ms:
+                report = last_report
             if report != last_report:
                 last_report = report
+                last_report_at = now
                 last_sent = 0.0  # 保持结束/开始也要立刻发
 
             # 开着手控视角时每帧都发（转向要 30Hz 才跟手）；否则变化时立刻发、
@@ -898,8 +914,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                       help="把手部关键点按 JSONL 写进 PATH，用于离线调阈值")
     misc.add_argument("--max-motion", type=float, default=0.05,
                       help="手掌平均位移/手掌/帧超过它就认为手在动，这一帧不算手势（0=关闭）")
-    misc.add_argument("--complex-hold-ms", type=int, default=300,
+    misc.add_argument("--complex-hold-ms", type=int, default=200,
                       help="无量/茈 必须连续保持多久才发给 mod（毫秒）；短促误判会被挡掉")
+    misc.add_argument("--complex-release-ms", type=int, default=400,
+                      help="无量/茈 已发出后，短暂抖动时保持多久再松开（毫秒）")
 
     parser.add_argument("--preview", dest="preview", action="store_true",
                         help="显示摄像头预览窗口（默认开）")

@@ -21,7 +21,7 @@
 | 🖐 张开手掌 | 术式顺转·**苍** | `jujutsuvfx:blue` |
 | ☝️ 只伸食指 | 术式反转·**赫** | `jujutsuvfx:red` |
 | 🕳️ 无量空处（食指+中指并拢） | 领域展开·**无量空处** | `jujutsuvfx:unlimited_void` |
-| 🟣 虚式·茈（食指+中指压进掌心，无名/小指相对伸直） | 虚式·**茈** | `jujutsuvfx:purple` |
+| 🟣 虚式·茈（食指+中指伸直并拢、拇指捏住，无名/小指伸直） | 虚式·**茈** | `jujutsuvfx:purple` |
 
 这个 mod 自己不识别手势、也不做任何渲染：手势来自 shoushi，技能来自 jujutsuvfx
 的现成道具。它只做一件事 —— 在中间把两者接起来，所以 jujutsuvfx 一行都不用改，
@@ -37,7 +37,7 @@
 4. 想让它扫出去：开着 shoushi 的「手控视角」（`】`），举着张掌把手往旁边带
 5. `/give @s jujutsuvfx:red` 拿到赫，放进快捷栏，**只伸食指**（其余三指蜷起）→ 按住放赫，食指收回 = 松手
 6. `/give @s jujutsuvfx:unlimited_void` 拿到领域，食指+中指并拢竖起 → 领域展开
-7. `/give @s jujutsuvfx:purple` 拿到茈，**食指+中指压进掌心、拇指压在上面；无名指+小指相对伸直**（不是握拳）→ 按住放茈，松手收
+7. `/give @s jujutsuvfx:purple` 拿到茈，**食指+中指伸直并拢、拇指贴住/捏住，无名指+小指伸直**（手背朝镜头也认）→ 识别后自动蓄力 33 tick、释放、122 tick 动画播完再切回，手可以提前放下
 
 快捷栏里没有对应道具的时候，它会提示一句然后把这次手势让回去，你不会被卡住。
 
@@ -52,8 +52,10 @@ jujutsuvfx 的苍是**跟着视角走**的：服务端每 tick 算 `眼睛 + 视
 
 | 手势 | 我们做什么 | 原版接着做什么 |
 |---|---|---|
-| 苍 / 赫 / 茈 START | 切到对应道具、`keyUse.setDown(true)` | `startUsingItem` → juju 起手、苍延伸 / 赫蓄力 / 茈起手 |
-| 苍 / 赫 / 茈 STOP | `keyUse.setDown(false)` | `releaseUsingItem` → 苍 `park()` / 赫、茈收手 |
+| 苍 / 赫 START | 切到对应道具、`keyUse.setDown(true)` | `startUsingItem` → juju 起手、苍延伸 / 赫蓄力 |
+| 苍 / 赫 STOP | `keyUse.setDown(false)` | `releaseUsingItem` → 苍 `park()` / 赫收手 |
+| 茈 START | 切紫、按住、**33 tick 蓄力后自动松开** | `releasePurple` → 茈飞出去 |
+| 茈 STOP | 不处理（动画播完再切回） | — |
 
 > 赫先按「按住」实现（和苍一致）。如果实测 juju 的赫是一次性技能、按住会重复放，
 > 把 `RedCastHandler` 改成 `VoidCastHandler` 那种「点一下、隔 3 tick 松手」就行。
@@ -71,9 +73,9 @@ jujutsuvfx 的苍是**跟着视角走**的：服务端每 tick 算 `眼睛 + 视
 > ⚠️ 无量空处一定要让食指和中指**都伸直**并拢；中指一弯就会被判成 `POINT`，
 > 也就是会放成赫而不是领域。
 >
-> 茈和无量是**相反**的指型：茈 = 食指+中指**压进掌心**，拇指压在上面，**无名指/小指相对伸直**；
+> 茈和无量是**相反**的指型：茈 = 食指+中指**伸直并拢**、拇指贴住/捏住、**无名/小指伸直**；
 > 无量 = 食指+中指伸直 + 无名指/小指蜷起。
-> 无名/小指不要求笔直，只要比中指明显更直、能看出不是握拳。
+> 2026-12-10 的实机手型是视频版；旧的“压进掌心”A/B 规则也还保留。
 
 ---
 
@@ -89,7 +91,7 @@ jujutsuvfx 的苍是**跟着视角走**的：服务端每 tick 算 `眼睛 + 视
 ## 构建
 
 ```bat
-cd ..\mod && gradlew build          :: 先有 shoushi-1.2.0.jar
+cd ..\mod && gradlew build          :: 先有 shoushi-1.4.0.jar
 cd ..\addon-jujutsu && gradle build :: 附属没有 wrapper，用系统 gradle
 ```
 

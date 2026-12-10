@@ -27,9 +27,9 @@
 
 | 要装的东西 | 大小 | 说明 |
 |---|---|---|
-| `shoushi-1.2.0-standalone.jar`（内置 Python 运行时，Windows x64） | 85.6 MB | 开箱即用，和下一行**二选一** |
-| `shoushi-1.2.0.jar`（精简版，需自备 Python） | 36 KB | macOS / Linux 只能走这个 |
-| `shoushi-jujutsu-1.3.0.jar`（附属示例：苍 / 赫 / 无量空处 / 茈） | 14 KB | 可选 |
+| `shoushi-1.4.0-standalone.jar`（内置 Python 运行时，Windows x64） | 85.6 MB | 开箱即用，和下一行**二选一** |
+| `shoushi-1.4.0.jar`（精简版，需自备 Python） | 36 KB | macOS / Linux 只能走这个 |
+| `shoushi-jujutsu-1.4.0.jar`（附属示例：苍 / 赫 / 无量空处 / 茈） | 15 KB | 可选 |
 | 《咒术映界》`jujutsuvfx` ≥ 0.100.0 | — | 用附属才需要，见[原视频](https://www.bilibili.com/video/BV11cY763E34) |
 
 前三个在 **[GitHub Releases](https://github.com/lxsp203/shoushi/releases)** /
@@ -61,8 +61,8 @@ NumPy 等第三方组件各自的许可证见 [THIRD-PARTY-NOTICES.md](THIRD-PAR
 
 ## 一、快速开始
 
-把 `shoushi-1.2.0-standalone.jar`（85.6 MB）丢进 `mods` 目录，
-再配 `shoushi-jujutsu-1.3.0.jar` 和 jujutsuvfx，用 Forge 1.20.1 启动。
+把 `shoushi-1.4.0-standalone.jar`（85.6 MB）丢进 `mods` 目录，
+再配 `shoushi-jujutsu-1.4.0.jar` 和 jujutsuvfx，用 Forge 1.20.1 启动。
 
 第一次启动会把内置的 Python 环境解压到 `<游戏目录>\shoushi\runtime\`（约 190 MB，
 几秒钟，后台线程，不卡游戏）。
@@ -113,7 +113,7 @@ MediaPipe 官方没有桌面 JVM 版本：它的 Java 版只以 Android AAR 形�
 | 👍 竖大拇指 | `THUMB_UP` | 只伸拇指 |
 | 🤏 捏合 | `PINCH` | 拇指食指捏在一起，其余三指蜷起 |
 | 🕳️ 无量空处 | `VOID` | 食指与中指**并拢/交叉**，其余三指蜷起 |
-| 🟣 虚式·茈 | `PURPLE` | 食指+中指**压进掌心**，无名/小指相对伸直（能看出不是握拳） |
+| 🟣 虚式·茈 | `PURPLE` | 食指+中指**伸直并拢**，拇指贴住/捏住，无名/小指伸直（手背朝镜头也认） |
 | 无 | `NONE` | 以上都不像 |
 
 **这些只是"信号"，本身不带任何动作。** 手势图见 [`pics/gesture_open_palm.png`](pics/gesture_open_palm.png)，
@@ -122,7 +122,7 @@ MediaPipe 官方没有桌面 JVM 版本：它的 Java 版只以 Android AAR 形�
 > 接上 [`addon-jujutsu`](addon-jujutsu/README.md) 之后：`OPEN_PALM` = 苍，
 > `POINT` = 赫，`VOID` = 无量空处，`PURPLE` = 虚式·茈。手型参考视频（[BV1iULw6GEVd](https://www.bilibili.com/video/BV1iULw6GEVd/)）：
 > 赫是**只伸食指**（约 196.8s），无量是**食指+中指**并拢（约 541.8s），苍是**张开手掌**；
-> 茈是**食指+中指压进掌心、拇指压在上面，无名指+小指相对伸直**（[BV1Kw4m1C7hZ](https://www.bilibili.com/video/BV1Kw4m1C7hZ/)）。
+> 茈是**食指+中指伸直并拢、拇指贴住/捏住，无名指+小指伸直**（[BV1Kw4m1C7hZ](https://www.bilibili.com/video/BV1Kw4m1C7hZ/)）；旧版“压进掌心”的 A/B 规则也还保留。
 
 ### 为什么张掌一定要带拇指
 
@@ -165,25 +165,24 @@ MediaPipe 官方没有桌面 JVM 版本：它的 Java 版只以 Android AAR 形�
 > **现在 `POINT` 接着赫**（附属里），所以中指一弯就会从"领域"变成"赫"：
 > 想放无量空处，食指和中指都要伸直、并拢竖直。
 
-### 虚式·茈 = 食指中指压进掌心
+### 虚式·茈 = 食指中指伸直并拢、拇指捏住
 
-茈和无量是相反的指型：无量是食指+中指**伸直**，茈是把这两根**压进掌心**，
-拇指压在上面；无名指和小指不要求笔直，只要比中指明显更直、能看出不是握拳。
+2026-12-10 的实机数据（`.wdnk`，juju 0.113.14）里，自然手型是**视频版**：
 
-真实录像里你的手型分两簇：
+| | 食指 a1 | 中指 a2 | 无名 a3 | 小指 a4 | 拇指 | 判读 |
+|---|---|---|---|---|---|---|
+| 视频版（现在） | 139~165 | 138~165 | 伸直 | 伸直 | `pinch 0.1~0.7`、`thumb_spread 1.3~2.2` | `PURPLE` |
+| A 压进掌心（旧） | 3~94 | 3~74 | 136~173 | 163~178 | 压在指上 | 仍收（第二手型） |
+| B 向前半弯 | 96~119 | 81~110 | 135~168 | 159~176 | — | 不收 |
 
-| | 食指 a1 | 中指 a2 | 无名 a3 | 小指 a4 | 判读 |
-|---|---|---|---|---|---|
-| A 压进掌心 | 3~94 | 3~74 | 136~173 | 163~178 | `PURPLE` |
-| B 向前半弯 | 96~119 | 81~110 | 135~168 | 159~176 | 不是茈 |
+视频版判据：`a1/a2 > 130`、食指-中指夹角 `v ≤ 12`、`pinch ≤ 0.8`、
+`thumb_spread ≥ 1.0`、无名/小指 `a3/a4 > 120` 且 `curl > 0.8/0.75`。
+这段规则放在**掌心门之前**，所以手背朝镜头（`facing ≈ -0.25`）也认。
 
-B 是"食指中指向前半弯、无名小指也直"的姿势，和无量/赫都不同，但它不是茈：
-手指没有压进掌心。旧规则把 A/B 都收，所以会"有时触发有时不触发"；现在只收 A。
+旧的“压进掌心”A/B 规则还保留：`a1<110、a2<90`，`a3/a4>120`，`a3-a2>55`、`a4-a2>55`。
+它和视频版是同一个 `PURPLE` 的两种手型，谁先命中用谁。
 
-判据**不用拇指**：A 的 `thumb_spread` 是 0.39~1.30，B 是 1.27~1.56，两者重叠，
-硬卡会误杀。真正分得开的是食指/中指的蜷曲；拇指只在预览里显示。
-无名/小指用"和中指的差值"判断（`a3-a2 > 55`、`a4-a2 > 55`），
-所以 135°/140° 这种"不是特别直"也算。
+> 识别后附属会自动蓄力 33 tick、释放、等 122 tick 动画播完再切回；STOP 不打断。
 
 ### 每根手指到底看什么
 
@@ -390,17 +389,17 @@ public final class MyHandler {
 - `setHandled()` 只是给多个附属 mod 之间做优先级协商用的（谁先接住算谁的），
   shoushi 自己不会再做任何动作。
 - 依赖方式：`mods.toml` 里把 `shoushi` 写成 `mandatory=true`、`ordering="AFTER"`；
-  编译期拿 `shoushi-1.2.0.jar`（35 KB 那个）当 `compileOnly` 就行。
+  编译期拿 `shoushi-1.4.0.jar`（36 KB 那个）当 `compileOnly` 就行。
 
 现成的例子见 [`addon-jujutsu`](addon-jujutsu/README.md)：
 
 - 「张开手掌」→《咒术映界》的「术式顺转·苍」（`jujutsuvfx:blue`，按住）
 - 「只伸食指」→「术式反转·赫」（`jujutsuvfx:red`，按住）
 - 「无量空处」→「领域展开·无量空处」（`jujutsuvfx:unlimited_void`，点一下）
-- 「虚式·茈」→「虚式·茈」（`jujutsuvfx:purple`，按住）
+- 「虚式·茈」→「虚式·茈」（`jujutsuvfx:purple`，识别即释放，动画播完再切回）
 
 它们都会：出手前检查你有没有在吃/喝东西（不抢）、在快捷栏找道具并切过去、
-START 按住右键、STOP 松开并把快捷栏切回原来那格。
+苍/赫 START 按住右键、STOP 松开并把快捷栏切回原来那格；茈特殊：START 蓄力 33 tick 自动松开，STOP 不打断，122 tick 动画播完再切回。
 
 ---
 
@@ -465,8 +464,8 @@ shoushi\
 ```bat
 python tools\build_runtime.py           :: 生成 runtime.zip（约 86 MB）
 cd mod
-gradlew build                           :: -> shoushi-1.2.0.jar            (35 KB，需外部 Python)
-gradlew standaloneJar                   :: -> shoushi-1.2.0-standalone.jar (86 MB，开箱即用)
+gradlew build                           :: -> shoushi-1.4.0.jar            (36 KB，需外部 Python)
+gradlew standaloneJar                   :: -> shoushi-1.4.0-standalone.jar (85.6 MB，开箱即用)
 
 cd ..\addon-jujutsu
 gradle build                            :: 附属没有 wrapper，用系统 gradle（会先自动同步 shoushi 的 jar）
