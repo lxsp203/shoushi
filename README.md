@@ -3,6 +3,9 @@
 把 MediaPipe Hands 识别出的手势，通过 Forge 事件交给附属 mod 去用。
 **Forge 1.20.1 / 纯客户端 / 单 jar 开箱即用。**
 
+**下载**：[GitHub Releases](https://github.com/lxsp203/shoushi/releases) ｜ [Gitee 发行版](https://gitee.com/lxxxxxxxp/shoushi/releases)
+**源码**：[GitHub](https://github.com/lxsp203/shoushi) · [Gitee](https://gitee.com/lxxxxxxxp/shoushi)
+
 > **这个 mod 自己不执行任何原版动作。**
 > 手势要干什么，完全由订阅 `GestureEvent` 的附属 mod 决定。
 
@@ -29,7 +32,8 @@
 | `shoushi-jujutsu-1.3.0.jar`（附属示例：苍 / 赫 / 无量空处 / 茈） | 14 KB | 可选 |
 | 《咒术映界》`jujutsuvfx` ≥ 0.100.0 | — | 用附属才需要，见[原视频](https://www.bilibili.com/video/BV11cY763E34) |
 
-前三个在**本仓库的 Release（GitHub）/ 发行版（Gitee）**里下载 —— 仓库本身不存二进制。
+前三个在 **[GitHub Releases](https://github.com/lxsp203/shoushi/releases)** /
+**[Gitee 发行版](https://gitee.com/lxxxxxxxp/shoushi/releases)** 下载 —— 仓库本身不存二进制。
 最后一个不附带、不转发：请到原视频 [BV11cY763E34](https://www.bilibili.com/video/BV11cY763E34)
 简介里的网盘链接获取（作者：B站 UP 主 **速溶御坂**）。
 
