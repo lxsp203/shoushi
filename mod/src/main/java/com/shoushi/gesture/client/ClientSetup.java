@@ -23,28 +23,29 @@ import org.lwjgl.glfw.GLFW;
 @Mod.EventBusSubscriber(modid = ShoushiMod.MODID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
 public final class ClientSetup {
 
-    /** 默认 G 键：开/关手势控制。 */
+    // 默认键：Minecraft 里显示为 [ ] \；中文输入法下这三颗键就是 【 】 、。
+    /** 默认 【 键：开/关手势控制。 */
     public static final KeyMapping TOGGLE = new KeyMapping(
             "key.shoushi.toggle",
             KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYSYM,
-            GLFW.GLFW_KEY_G,
+            GLFW.GLFW_KEY_LEFT_BRACKET,
             "key.categories.shoushi");
 
-    /** 默认 H 键：开/关"手控视角"。 */
+    /** 默认 】 键：开/关"手控视角"。 */
     public static final KeyMapping VIEW_STEER = new KeyMapping(
             "key.shoushi.view_steer",
             KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYSYM,
-            GLFW.GLFW_KEY_H,
+            GLFW.GLFW_KEY_RIGHT_BRACKET,
             "key.categories.shoushi");
 
-    /** 默认 J 键：开/关摄像头预览窗口。 */
+    /** 默认 、 键：开/关摄像头预览窗口。 */
     public static final KeyMapping PREVIEW = new KeyMapping(
             "key.shoushi.preview",
             KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYSYM,
-            GLFW.GLFW_KEY_J,
+            GLFW.GLFW_KEY_BACKSLASH,
             "key.categories.shoushi");
 
     private ClientSetup() {

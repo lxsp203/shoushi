@@ -8,7 +8,7 @@
 | 文件 | 大小 | 用途 |
 |---|---|---|
 | `shoushi-1.2.0-standalone.jar` | 85.6 MB | 手势基座，内置 Python 运行时，Windows x64 开箱即用 |
-| `shoushi-1.2.0.jar` | 35 KB | 精简版，不含 Python；macOS / Linux 或想自己调参时用 |
+| `shoushi-1.2.0.jar` | 36 KB | 精简版，不含 Python；macOS / Linux 或想自己调参时用 |
 | `shoushi-jujutsu-1.3.0.jar` | 14 KB | 附属：苍 / 赫 / 无量空处 / 茈 |
 
 `standalone` 和精简版**二选一**，不要同时放。
@@ -45,9 +45,11 @@
 
 | 键 | 作用 | 默认 |
 |---|---|---|
-| **G** | 开 / 关手势识别 | 开 |
-| **H** | 开 / 关手控视角（举着张掌扫手 = 苍跟着扫） | 关 |
-| **J** | 开 / 关摄像头预览窗口（只影响画面，识别照常） | 开 |
+| **【** | 开 / 关手势识别 | 开 |
+| **】** | 开 / 关手控视角（举着张掌扫手 = 苍跟着扫） | 关 |
+| **、** | 开 / 关摄像头预览窗口（只影响画面，识别照常） | 开 |
+
+> Minecraft 里显示为 `[` `]` `\`；中文输入法下这三颗键就是 **【** **】** **、**。
 
 ## 注意
 
@@ -61,8 +63,8 @@
 ## 校验和（SHA-256）
 
 ```
-38E7C826EC236E8EEE72DDB4A43790EFE65E9E4328A87C713145E9AD411C6770  shoushi-1.2.0-standalone.jar
-9D0269D21D52B8E09976971DA8C8668EACC460DF7A40C0E83907A43852859507  shoushi-1.2.0.jar
+639AC71BFFD23B80FE3ECA2568DCDB1B8D9BFC1F35740DE2D8C7EE1871413C6A  shoushi-1.2.0-standalone.jar
+067C9D7DDBE36BCDF3B1C00B807B2FF5061C6E431CE636564A85AE4BC3EC32B6  shoushi-1.2.0.jar
 724B8173FBADCFB6156FEA97A49E1C2F2704218412639617D83FB37FB1AF30A3  shoushi-jujutsu-1.3.0.jar
 ```
 

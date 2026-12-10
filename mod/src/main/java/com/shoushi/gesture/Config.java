@@ -44,7 +44,7 @@ public final class Config {
 
         ENABLED = BUILDER
                 .comment("Start with gesture detection enabled. You can toggle it in game at any time",
-                        "(default key: G).")
+                        "(default key: 【 / [).")
                 .define("enabled", true);
 
         SHOW_HUD = BUILDER
@@ -107,14 +107,14 @@ public final class Config {
 
         BUILDER.pop();
 
-        BUILDER.comment("Steer the camera by moving your hand (off by default; toggle in game with H).",
+        BUILDER.comment("Steer the camera by moving your hand (off by default; toggle in game with 】).",
                 "The Python helper streams the palm position ~30 times a second; this turns the",
                 "offset from the centre of the camera image into camera rotation, so a hold-gesture",
                 "that follows your view (like a charged projectile) sweeps when you move your hand.")
                 .push("viewSteer");
 
         VIEW_STEER = BUILDER
-                .comment("Enable hand steering on start. Toggle at any time with H.")
+                .comment("Enable hand steering on start. Toggle at any time with 】.")
                 .define("enabled", false);
 
         VIEW_STEER_REQUIRE_GESTURE = BUILDER

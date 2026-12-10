@@ -133,7 +133,7 @@ $p.Id          # 记一下 pid
 | 参数 | 为什么加 |
 |---|---|
 | `-u` | **必须**。不加的话 stdout 被重定向时是块缓冲的，日志文件会一直空着，看不到 `[net] 已监听` |
-| `--view-steer` | 每帧发掌心坐标，游戏里按 H 的手控视角才有数据 |
+| `--view-steer` | 每帧发掌心坐标，游戏里按 】 的手控视角才有数据 |
 | `--record PATH` | 把手部关键点录成 JSONL，后面用 `tools\replay_hands.py` 离线调阈值 |
 | `-WindowStyle Hidden` | 它本来就没有控制台窗口（输出被重定向了），实际能看到的是 OpenCV 那个预览窗口 |
 
@@ -261,7 +261,7 @@ Get-Process java, javaw | Where-Object { $_.MainWindowTitle -like '*Minecraft*' 
 | 客户端一直重试 | Python 没起来 / 端口不对（`config` 里的 `port` 和 `--port` 要一致） |
 | 启动即崩，提示 duplicate mod | `mods` 里同一个 modId 有多份 jar，删掉旧的 |
 | 游戏里没有 HUD | 没进世界（HUD 只在有玩家时渲染），或者 `showHud = false` |
-| 预览窗口不见了 | 按了 Q 或点了 ×（只是隐藏）。游戏里按 `J` 拉回来 |
+| 预览窗口不见了 | 按了 Q 或点了 ×（只是隐藏）。游戏里按 `、` 拉回来 |
 | 手势全部无反应 | 先看 HUD 是不是「Python 未连接」；连上了就看预览窗口里手有没有入镜 |
 
 ---
