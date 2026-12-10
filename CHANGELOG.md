@@ -53,7 +53,7 @@
   standalone jar 里打包了 CPython（PSF）、MediaPipe / OpenCV（Apache-2.0）、NumPy（BSD-3）等，
   各自保留原许可证，完整文本随 runtime 一起分发
 - README 的下载入口从本地路径 `releases\…` 改成 **Release / 发行版**（仓库不存二进制）
-- 顶部补「非官方附属」声明：本体《咒术映界 · Jujutsu Realms》作者 **VFX Workshop**、
+- 顶部补「非官方附属」声明：本体《咒术映界 · Jujutsu Realms》作者 **速溶御坂**（B站，[原视频 BV11cY763E34](https://www.bilibili.com/video/BV11cY763E34)）、
   `All Rights Reserved`，不附带、不修改、不再分发；并提示自动按键属于宏式输入
 - `setHandled()` 文档改正：它只是标记，不参与调度（旧文档提到的 `mappings` 表 1.0.0 已删）
 - `runtime.zip` 按当前源码重打、standalone 重编，保证发布件与 tag 上的源码一致

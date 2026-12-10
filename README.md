@@ -27,20 +27,25 @@
 | `shoushi-1.2.0-standalone.jar`（内置 Python 运行时，Windows x64） | 85.6 MB | 开箱即用，和下一行**二选一** |
 | `shoushi-1.2.0.jar`（精简版，需自备 Python） | 35 KB | macOS / Linux 只能走这个 |
 | `shoushi-jujutsu-1.3.0.jar`（附属示例：苍 / 赫 / 无量空处 / 茈） | 14 KB | 可选 |
-| 《咒术映界》`jujutsuvfx` ≥ 0.100.0 | — | 用附属才需要，自行获取 |
+| 《咒术映界》`jujutsuvfx` ≥ 0.100.0 | — | 用附属才需要，见[原视频](https://www.bilibili.com/video/BV11cY763E34) |
 
 前三个在**本仓库的 Release（GitHub）/ 发行版（Gitee）**里下载 —— 仓库本身不存二进制。
-最后一个**请自行从官方渠道获取**，本项目不附带、不转发。
+最后一个不附带、不转发：请到原视频 [BV11cY763E34](https://www.bilibili.com/video/BV11cY763E34)
+简介里的网盘链接获取（作者：B站 UP 主 **速溶御坂**）。
 
-> **《咒术映界 · Jujutsu Realms》（`jujutsuvfx`，作者 VFX Workshop，All Rights Reserved）
-> 的非官方附属声明**
+> 本体目前仍是**预览版**（作者在原视频简介里写明"模组暂未完善"），道具注册名或行为
+> 可能随版本变动。附属找不到道具时只会提示一句「快捷栏里没有……」，不会崩。
+
+> **《咒术映界 · Jujutsu Realms》（`jujutsuvfx`）非官方附属声明**
 >
-> `shoushi-jujutsu` 是《咒术映界》的**非官方附属**，需搭配本体使用。它不包含、不修改、
+> 本体作者：**速溶御坂**（B站），协议 `All Rights Reserved`。
+> `shoushi-jujutsu` 是它的**非官方附属**，需搭配本体使用。它不包含、不修改、
 > 不重新分发本体的任何代码与资源，只在运行时按注册名调用本体已注册的道具；
 > 本体一切版权归原作者所有，本项目与作者无隶属关系，也未获官方背书。
 >
-> Unofficial add-on for *Jujutsu Realms* (`jujutsuvfx`, by VFX Workshop, All Rights Reserved).
-> The base mod is required and is **not** bundled, modified or redistributed here.
+> Unofficial add-on for *Jujutsu Realms* (`jujutsuvfx`, by 速溶御坂 on Bilibili,
+> All Rights Reserved). The base mod is required and is **not** bundled, modified
+> or redistributed here.
 
 > ⚠️ 附属会自动切换快捷栏并按住右键，属于自动化输入。**部分服务器禁止宏**，
 > 请自行确认并遵守服务器规则。这个 mod 不给任何道具、不绕过任何冷却。

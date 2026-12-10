@@ -77,15 +77,24 @@ runtime/
 
 ## 四、不包含《咒术映界 / Jujutsu Realms》
 
-`shoushi-jujutsu` 是《咒术映界》（mod id `jujutsuvfx`，作者 **VFX Workshop**，
-`All Rights Reserved`）的**非官方附属**：
+`shoushi-jujutsu` 是《咒术映界》（mod id `jujutsuvfx`）的**非官方附属**。
+
+- 本体作者：B站 UP 主 **速溶御坂**，原视频
+  [BV11cY763E34](https://www.bilibili.com/video/BV11cY763E34)（模组通过该视频简介里的网盘分发）；
+- 本体 jar 内 `mods.toml` 的 `license` 字段为 `All Rights Reserved`；
+- 该 jar 的 `authors` 字段写的是 `VFX Workshop`（工作室/团队名），
+  **B站发布账号是「速溶御坂」**，两者指同一份作品的不同署名，请不要把 `VFX Workshop`
+  或视频标题里的「老吴」当成作者个人名。
+
+具体来说：
 
 - 本仓库与发布件**不包含、不修改、不重新分发**它的任何代码、纹理、模型或配置文件；
 - 附属只在运行时按注册名（`jujutsuvfx:blue` / `red` / `unlimited_void` / `purple`）
   调用本体已经注册好的道具，等价于玩家自己按住右键；
 - 本体的全部权利归其作者所有，本项目与作者无隶属关系，也未获得其官方背书。
 
-需要本体请**自行从官方渠道获取**。缺了本体，附属仍能正常加载，只是不会释放任何技能。
+需要本体请到原视频 [BV11cY763E34](https://www.bilibili.com/video/BV11cY763E34) 简介里的
+网盘链接获取。缺了本体，附属仍能正常加载，只是不会释放任何技能。
 
 ---
 

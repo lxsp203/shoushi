@@ -4,12 +4,12 @@
 
 > **非官方附属声明**
 >
-> 本模组是《咒术映界 · Jujutsu Realms》（mod id `jujutsuvfx`，作者 **VFX Workshop**，
+> 本模组是《咒术映界 · Jujutsu Realms》（mod id `jujutsuvfx`，作者 **速溶御坂**（B站），
 > `All Rights Reserved`）的**非官方附属**，需搭配本体使用。它不包含、不修改、不重新分发
 > 本体的任何代码与资源，只在运行时按注册名调用本体已经注册好的道具；本体一切版权归
-> 原作者所有，本项目与作者无隶属关系，也未获官方背书。本体请自行从官方渠道获取。
+> 原作者所有，本项目与作者无隶属关系，也未获官方背书。本体请到原视频 [BV11cY763E34](https://www.bilibili.com/video/BV11cY763E34) 简介里的网盘获取。
 >
-> Unofficial add-on for *Jujutsu Realms* (`jujutsuvfx`, by VFX Workshop, All Rights
+> Unofficial add-on for *Jujutsu Realms* (`jujutsuvfx`, by 速溶御坂 (Bilibili), All Rights
 > Reserved). Requires the base mod; the base mod is **not** bundled, modified or
 > redistributed here. All rights remain with its author.
 >
