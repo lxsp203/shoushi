@@ -33,6 +33,9 @@ releases/*/*.zip
 .publish/
 *.token
 
+# 本机笔记（含其它工程的本地路径，不入库）
+开源发布流程.md
+
 # 录屏 / 剪辑素材（几百 MB 到几 GB，绝不入库）
 video/
 *.mkv
