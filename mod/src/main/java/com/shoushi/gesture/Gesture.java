@@ -16,7 +16,9 @@ public enum Gesture {
     THUMB_UP,
     PINCH,
     /** 无量空处：食指与中指并拢/交叉，其余蜷起。 */
-    VOID;
+    VOID,
+    /** 虚式·茈：食指+中指压进掌心，拇指压在上面；无名指和小指相对伸直。 */
+    PURPLE;
 
     /** 用于语言文件的键，例如 {@code gesture.shoushi.fist}。 */
     public String translationKey() {

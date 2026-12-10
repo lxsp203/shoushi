@@ -64,6 +64,34 @@ def _thresholds(args: argparse.Namespace) -> G.Thresholds:
         require_palm=args.require_palm,
         palm_sign=args.palm_sign,
         palm_min=args.palm_min,
+        void_max_spread=args.void_spread,
+        void_span=base.void_span,
+        void_gap=args.void_gap,
+        void_gap_span=base.void_gap_span,
+        void_thumb_max=args.void_thumb_max,
+        void_thumb_span=base.void_thumb_span,
+        purple_index_max=args.purple_index_max,
+        purple_index_span=base.purple_index_span,
+        purple_middle_max=args.purple_middle_max,
+        purple_middle_span=base.purple_middle_span,
+        purple_index_curl=args.purple_index_curl,
+        purple_index_curl_span=base.purple_index_curl_span,
+        purple_middle_curl=args.purple_middle_curl,
+        purple_middle_curl_span=base.purple_middle_curl_span,
+        purple_ring_angle=args.purple_ring_angle,
+        purple_ring_angle_span=base.purple_ring_angle_span,
+        purple_ring_curl=args.purple_ring_curl,
+        purple_ring_curl_comfort=base.purple_ring_curl_comfort,
+        purple_ring_curl_span=base.purple_ring_curl_span,
+        purple_pinky_angle=args.purple_pinky_angle,
+        purple_pinky_span=base.purple_pinky_span,
+        purple_pinky_comfort=args.purple_pinky_comfort,
+        purple_pinky_curl=args.purple_pinky_curl,
+        purple_pinky_curl_comfort=base.purple_pinky_curl_comfort,
+        purple_pinky_curl_span=base.purple_pinky_curl_span,
+        purple_min_diff=args.purple_min_diff,
+        purple_diff_comfort=base.purple_diff_comfort,
+        purple_diff_span=base.purple_diff_span,
     )
 
 
@@ -95,6 +123,43 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--no-require-palm", dest="require_palm", action="store_false")
     parser.add_argument("--palm-sign", default="auto", choices=("auto", "positive", "negative"))
     parser.add_argument("--palm-min", type=float, default=G.DEFAULT_THRESHOLDS.palm_min)
+    parser.add_argument("--void-spread", type=float, default=G.DEFAULT_THRESHOLDS.void_max_spread,
+                        help="无量空处的食指/中指夹角上限（度）")
+    parser.add_argument("--void-gap", type=float, default=G.DEFAULT_THRESHOLDS.void_gap,
+                        help="无量空处的两指尖间距上限（/手掌），中指被压弯时兜底")
+    parser.add_argument("--void-thumb-max", type=float,
+                        default=G.DEFAULT_THRESHOLDS.void_thumb_max,
+                        help="无量空处的拇指张开上限（/手掌）")
+    parser.add_argument("--purple-index-max", type=float,
+                        default=G.DEFAULT_THRESHOLDS.purple_index_max,
+                        help="虚式·茈的食指压进掌心的角度上限（度）")
+    parser.add_argument("--purple-middle-max", type=float,
+                        default=G.DEFAULT_THRESHOLDS.purple_middle_max,
+                        help="虚式·茈的中指压进掌心的角度上限（度）")
+    parser.add_argument("--purple-index-curl", type=float,
+                        default=G.DEFAULT_THRESHOLDS.purple_index_curl,
+                        help="虚式·茈的食指弦长比舒适线")
+    parser.add_argument("--purple-middle-curl", type=float,
+                        default=G.DEFAULT_THRESHOLDS.purple_middle_curl,
+                        help="虚式·茈的中指弦长比舒适线")
+    parser.add_argument("--purple-ring-angle", type=float,
+                        default=G.DEFAULT_THRESHOLDS.purple_ring_angle,
+                        help="虚式·茈的无名指相对伸直角度下限（度）")
+    parser.add_argument("--purple-ring-curl", type=float,
+                        default=G.DEFAULT_THRESHOLDS.purple_ring_curl,
+                        help="虚式·茈的无名指弦长比下限")
+    parser.add_argument("--purple-pinky-angle", type=float,
+                        default=G.DEFAULT_THRESHOLDS.purple_pinky_angle,
+                        help="虚式·茈的小指相对伸直角度下限（度）")
+    parser.add_argument("--purple-pinky-comfort", type=float,
+                        default=G.DEFAULT_THRESHOLDS.purple_pinky_comfort,
+                        help="小指裕度舒适线（度）")
+    parser.add_argument("--purple-pinky-curl", type=float,
+                        default=G.DEFAULT_THRESHOLDS.purple_pinky_curl,
+                        help="虚式·茈的小指弦长比下限")
+    parser.add_argument("--purple-min-diff", type=float,
+                        default=G.DEFAULT_THRESHOLDS.purple_min_diff,
+                        help="无名指/小指比中指直多少度（两个差值都要超过它）")
     parser.add_argument("--smooth", type=int, default=3, choices=range(1, 10), metavar="1-9",
                         help="特征层中值平滑帧数（和 gesture_server 的 --smooth-frames 一致）")
     args = parser.parse_args(argv)

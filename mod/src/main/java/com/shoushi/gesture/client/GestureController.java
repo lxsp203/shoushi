@@ -13,8 +13,9 @@ import net.minecraftforge.common.MinecraftForge;
  * <p>这个 mod 不再自带任何"原版动作"。它只做三件事：
  * <ol>
  *   <li>Python 端已经做过滑动窗口投票；</li>
- *   <li>这里再卡两道门槛 —— 投票比例 {@code minConfidence} 和"姿势离阈值多远"
- *       {@code minMargin} —— 然后要求同一个手势稳定保持 {@code stableMs} 毫秒；</li>
+ *   <li>这里在**进入**时卡两道门槛 —— 投票比例 {@code minConfidence} 和"姿势离阈值多远"
+ *       {@code minMargin} —— 然后要求同一个手势稳定保持 {@code stableMs} 毫秒；
+ *       进入后不再重卡，避免按住期间裕度抖一下就把技能松开；</li>
  *   <li>手势结束、打开任何 GUI、关掉开关、或者断流时，立刻补一个 STOP，
  *       并且在 {@code cooldownMs} 内不再接同一个手势。</li>
  * </ol>
@@ -52,10 +53,17 @@ public final class GestureController {
 
         Gesture target = Gesture.NONE;
         Gesture raw = client.gesture();
-        if (raw != Gesture.NONE
-                && client.confidence() + EPSILON >= (float) Config.minConfidence()
-                && client.margin() + EPSILON >= (float) Config.minMargin()) {
-            target = raw;
+        if (raw != Gesture.NONE) {
+            // 已经在按住的手势不再看 margin/confidence —— 这两道门只负责“进入”。
+            // Python 的标签会在姿势消失/换手势时自己变掉，所以不会松不掉；
+            // 反过来，如果每个 tick 都拿确认那一刻的裕度重新卡，姿势后来变稳了
+            // 也永远进不来（这就是“摆对有时不触发”的根因之一）。
+            boolean holding = raw == activeGesture;
+            if (holding
+                    || (client.confidence() + EPSILON >= (float) Config.minConfidence()
+                        && client.margin() + EPSILON >= (float) Config.minMargin())) {
+                target = raw;
+            }
         }
 
         long now = System.currentTimeMillis();

@@ -5,7 +5,9 @@
 | 手势 | 技能 | 道具 |
 |---|---|---|
 | 🖐 张开手掌 | 术式顺转·**苍** | `jujutsuvfx:blue` |
+| ☝️ 只伸食指 | 术式反转·**赫** | `jujutsuvfx:red` |
 | 🕳️ 无量空处（食指+中指并拢） | 领域展开·**无量空处** | `jujutsuvfx:unlimited_void` |
+| 🟣 虚式·茈（食指+中指压进掌心，无名/小指相对伸直） | 虚式·**茈** | `jujutsuvfx:purple` |
 
 这个 mod 自己不识别手势、也不做任何渲染：手势来自 shoushi，技能来自 jujutsuvfx
 的现成道具。它只做一件事 —— 在中间把两者接起来，所以 jujutsuvfx 一行都不用改，
@@ -19,8 +21,11 @@
 2. 摆出张开手掌（五指张开、拇指也张开 —— 1.1.0 之后张掌要求拇指）
 3. 苍出现在面前并往前推；**手放下 = 松手定点**
 4. 想让它扫出去：开着 shoushi 的「手控视角」（`H`），举着张掌把手往旁边带
+5. `/give @s jujutsuvfx:red` 拿到赫，放进快捷栏，**只伸食指**（其余三指蜷起）→ 按住放赫，食指收回 = 松手
+6. `/give @s jujutsuvfx:unlimited_void` 拿到领域，食指+中指并拢竖起 → 领域展开
+7. `/give @s jujutsuvfx:purple` 拿到茈，**食指+中指压进掌心、拇指压在上面；无名指+小指相对伸直**（不是握拳）→ 按住放茈，松手收
 
-快捷栏里没有苍的时候，它会提示一句然后把这次手势让回去，你不会被卡住。
+快捷栏里没有对应道具的时候，它会提示一句然后把这次手势让回去，你不会被卡住。
 
 ---
 
@@ -33,11 +38,28 @@ jujutsuvfx 的苍是**跟着视角走**的：服务端每 tick 算 `眼睛 + 视
 
 | 手势 | 我们做什么 | 原版接着做什么 |
 |---|---|---|
-| START | 切到苍、`keyUse.setDown(true)` | `startUsingItem` → juju 起手、苍开始延伸 |
-| STOP | `keyUse.setDown(false)` | `releaseUsingItem` → juju `park()` → 苍定点 |
+| 苍 / 赫 / 茈 START | 切到对应道具、`keyUse.setDown(true)` | `startUsingItem` → juju 起手、苍延伸 / 赫蓄力 / 茈起手 |
+| 苍 / 赫 / 茈 STOP | `keyUse.setDown(false)` | `releaseUsingItem` → 苍 `park()` / 赫、茈收手 |
+
+> 赫先按「按住」实现（和苍一致）。如果实测 juju 的赫是一次性技能、按住会重复放，
+> 把 `RedCastHandler` 改成 `VoidCastHandler` 那种「点一下、隔 3 tick 松手」就行。
+
+无量空处是**按下就成立**的：`VoidCastHandler` 切道具 → 按下右键 → 隔 3 tick 松手，
+不按住（领域在 `use()` 那一刻就开出来了，多按只会占着 `isUsingItem()`）。
 
 **不能直接调 `gameMode.useItem`**：原版只在 `keyUse` 松开时才触发 `releaseUsingItem`，
 绕过去的话苍会一直挂着松不了手。
+
+> 赫的手型来自参考视频/原作：**只伸食指**、其余三指蜷起、拇指压在拳上
+> （约 196.8s 红色那段）；无量的印是**食指+中指**并拢，苍是**张开手掌**。
+> 所以赫直接用基座已有的 `POINT`，不需要新增手势。
+>
+> ⚠️ 无量空处一定要让食指和中指**都伸直**并拢；中指一弯就会被判成 `POINT`，
+> 也就是会放成赫而不是领域。
+>
+> 茈和无量是**相反**的指型：茈 = 食指+中指**压进掌心**，拇指压在上面，**无名指/小指相对伸直**；
+> 无量 = 食指+中指伸直 + 无名指/小指蜷起。
+> 无名/小指不要求笔直，只要比中指明显更直、能看出不是握拳。
 
 ---
 
@@ -53,8 +75,8 @@ jujutsuvfx 的苍是**跟着视角走**的：服务端每 tick 算 `眼睛 + 视
 ## 构建
 
 ```bat
-cd ..\mod && gradlew build          :: 先有 shoushi-1.1.0.jar
-cd ..\addon-jujutsu && gradlew build
+cd ..\mod && gradlew build          :: 先有 shoushi-1.2.0.jar
+cd ..\addon-jujutsu && gradle build :: 附属没有 wrapper，用系统 gradle
 ```
 
 `compileJava` 会先把 `../mod/build/libs/shoushi-<shoushi_version>.jar` 同步到
@@ -67,8 +89,9 @@ cd ..\addon-jujutsu && gradlew build
 
 ## 自己接别的技能
 
-看 [`BlueCastHandler.java`](src/main/java/dev/shoushi/jujutsu/BlueCastHandler.java)，
-换成别的注册名（比如 `jujutsuvfx:red`）和别的手势就行。注意三件事：
+看 [`BlueCastHandler.java`](src/main/java/dev/shoushi/jujutsu/BlueCastHandler.java) 或
+[`RedCastHandler.java`](src/main/java/dev/shoushi/jujutsu/RedCastHandler.java)，
+换成别的注册名（比如 `jujutsuvfx:purple`）和别的手势就行。注意三件事：
 
 1. 一定要 `event.setHandled()`，否则多个附属会同时响应同一个手势；
 2. START / STOP 成对处理 —— 这是 shoushi 的保证，按住类技能可以放心用；

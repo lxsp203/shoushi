@@ -355,6 +355,32 @@ def _thresholds(args: argparse.Namespace) -> "G.Thresholds":
         palm_min=args.palm_min,
         void_max_spread=args.void_spread,
         void_span=base.void_span,
+        void_gap=args.void_gap,
+        void_gap_span=base.void_gap_span,
+        void_thumb_max=args.void_thumb_max,
+        void_thumb_span=base.void_thumb_span,
+        purple_index_max=args.purple_index_max,
+        purple_index_span=base.purple_index_span,
+        purple_middle_max=args.purple_middle_max,
+        purple_middle_span=base.purple_middle_span,
+        purple_index_curl=args.purple_index_curl,
+        purple_index_curl_span=base.purple_index_curl_span,
+        purple_middle_curl=args.purple_middle_curl,
+        purple_middle_curl_span=base.purple_middle_curl_span,
+        purple_ring_angle=args.purple_ring_angle,
+        purple_ring_angle_span=base.purple_ring_angle_span,
+        purple_ring_curl=args.purple_ring_curl,
+        purple_ring_curl_comfort=base.purple_ring_curl_comfort,
+        purple_ring_curl_span=base.purple_ring_curl_span,
+        purple_pinky_angle=args.purple_pinky_angle,
+        purple_pinky_span=base.purple_pinky_span,
+        purple_pinky_comfort=args.purple_pinky_comfort,
+        purple_pinky_curl=args.purple_pinky_curl,
+        purple_pinky_curl_comfort=base.purple_pinky_curl_comfort,
+        purple_pinky_curl_span=base.purple_pinky_curl_span,
+        purple_min_diff=args.purple_min_diff,
+        purple_diff_comfort=base.purple_diff_comfort,
+        purple_diff_span=base.purple_diff_span,
     )
 
 
@@ -433,6 +459,13 @@ def run_camera(args: argparse.Namespace, server: GestureServer) -> None:
     # 特征层中值平滑用的小窗口（换手会清空）
     history = deque(maxlen=max(1, args.smooth_frames))
     hand_key = None
+    prev_lms = None
+    prev_palm = 0.0
+    # 无量/茈 的"稳定保持"计时：这两个复杂手势只有在当前结果上连续保持
+    # complex_hold_ms 才发给 mod，短促的过渡/误判会被这里挡掉。
+    complex_gesture = G.NONE
+    complex_since = started
+    last_report = G.NONE
     fps_window: deque = deque(maxlen=30)
 
     try:
@@ -474,6 +507,16 @@ def run_camera(args: argparse.Namespace, server: GestureServer) -> None:
             pick = G.select_hand(candidates, args.hand_policy,
                                  args.zone_bottom, args.min_palm)
 
+            # 手的运动量：21 个关键点的平均位移 / 手掌尺寸 / 帧。
+            # 真实按住时中位 0.02~0.03，过渡动作 0.06+；用一道"手在动就不算手势"
+            # 的门把过渡帧（张开手、换姿势）挡掉，稳定按住时才让分类结果进投票。
+            motion = 0.0
+            if pick is not None and prev_lms is not None and prev_palm > 1e-9:
+                motion = sum(G._dist(a, b) for a, b in zip(pick.landmarks, prev_lms)) \
+                    / 21.0 / prev_palm
+            prev_lms = pick.landmarks if pick is not None else None
+            prev_palm = pick.features.palm if pick is not None else 0.0
+
             gesture, margin, features_text, handed = G.NONE, 0.0, "", "?"
             position = None
             facing = 0.0
@@ -484,12 +527,18 @@ def run_camera(args: argparse.Namespace, server: GestureServer) -> None:
                     history.clear()
                     hand_key = key
                 history.append(pick.features)
-                feats = G.smooth_features(history, thresholds)
-                gesture, margin, _ = G.classify_features(feats, pick.handedness, thresholds)
-                features_text = feats.describe()
                 handed = pick.handedness
                 position = G.palm_center(pick.landmarks)
-                facing = G.palm_facing(feats.face, pick.handedness, thresholds)
+                if args.max_motion > 0.0 and motion > args.max_motion:
+                    # 手还在动：这一帧不算手势，平滑历史也清掉，等停稳再确认
+                    history.clear()
+                    features_text = "moving"
+                    facing = G.palm_facing(pick.features.face, handed, thresholds)
+                else:
+                    feats = G.smooth_features(history, thresholds)
+                    gesture, margin, _ = G.classify_features(feats, handed, thresholds)
+                    features_text = feats.describe()
+                    facing = G.palm_facing(feats.face, handed, thresholds)
             else:
                 hand_key = None
                 history.clear()
@@ -509,17 +558,37 @@ def run_camera(args: argparse.Namespace, server: GestureServer) -> None:
                       f"  conf={confidence:.2f} margin={stabilizer.margin:.2f} hand={handed}")
                 last_sent = 0.0  # 变化时立即发送
 
+            # 无量/茈 必须稳定保持一会儿才报给 mod；其余手势原样。
+            current = stabilizer.current
+            if current in (G.VOID, G.PURPLE):
+                if current != complex_gesture:
+                    complex_gesture = current
+                    complex_since = now
+            else:
+                complex_gesture = current
+                complex_since = now
+            report = current
+            if current in (G.VOID, G.PURPLE) \
+                    and (now - complex_since) * 1000.0 < args.complex_hold_ms:
+                report = G.NONE
+            if report != last_report:
+                last_report = report
+                last_sent = 0.0  # 保持结束/开始也要立刻发
+
             # 开着手控视角时每帧都发（转向要 30Hz 才跟手）；否则变化时立刻发、
             # 平时每 0.5 秒发一次心跳，让 mod 知道连接还活着。
             if args.view_steer or now - last_sent >= 0.5:
+                held = report == current and current in (G.VOID, G.PURPLE)
                 message = {
-                    "g": stabilizer.current,
-                    "c": round(confidence, 3),
-                    "m": round(stabilizer.margin, 3),
+                    "g": report,
+                    "c": round(confidence if report == current else 0.0, 3),
+                    "m": round(stabilizer.margin if report == current else 0.0, 3),
                     "h": 1 if pick is not None else 0,
                     "pv": 1 if server.preview.get() else 0,
                     "ts": round(now - started, 3),
                 }
+                if held:
+                    message["hold"] = round((now - complex_since) * 1000.0)
                 if position is not None:
                     message["p"] = [round(position[0], 4), round(position[1], 4)]
                 server.post(message)
@@ -768,6 +837,41 @@ def main(argv: Optional[list[str]] = None) -> int:
                      help="张掌额外要求食指/小指张开到这个角度（0 = 关闭）")
     thr.add_argument("--void-spread", type=float, default=G.DEFAULT_THRESHOLDS.void_max_spread,
                      help="无量空处的食指/中指夹角上限（度）。超过就算剪刀手")
+    thr.add_argument("--void-gap", type=float, default=G.DEFAULT_THRESHOLDS.void_gap,
+                     help="无量空处的两指尖间距上限（/手掌）。中指被压弯时用它兜底")
+    thr.add_argument("--void-thumb-max", type=float,
+                     default=G.DEFAULT_THRESHOLDS.void_thumb_max,
+                     help="无量空处的拇指张开上限（/手掌）。张太开就交给赫")
+    thr.add_argument("--purple-index-max", type=float,
+                     default=G.DEFAULT_THRESHOLDS.purple_index_max,
+                     help="虚式·茈的食指压进掌心的角度上限（度）；越大越松")
+    thr.add_argument("--purple-middle-max", type=float,
+                     default=G.DEFAULT_THRESHOLDS.purple_middle_max,
+                     help="虚式·茈的中指压进掌心的角度上限（度）；越大越松")
+    thr.add_argument("--purple-index-curl", type=float,
+                     default=G.DEFAULT_THRESHOLDS.purple_index_curl,
+                     help="虚式·茈的食指弦长比舒适线（越蜷越小）")
+    thr.add_argument("--purple-middle-curl", type=float,
+                     default=G.DEFAULT_THRESHOLDS.purple_middle_curl,
+                     help="虚式·茈的中指弦长比舒适线")
+    thr.add_argument("--purple-ring-angle", type=float,
+                     default=G.DEFAULT_THRESHOLDS.purple_ring_angle,
+                     help="虚式·茈的无名指相对伸直角度下限（度）")
+    thr.add_argument("--purple-ring-curl", type=float,
+                     default=G.DEFAULT_THRESHOLDS.purple_ring_curl,
+                     help="虚式·茈的无名指弦长比下限")
+    thr.add_argument("--purple-pinky-angle", type=float,
+                     default=G.DEFAULT_THRESHOLDS.purple_pinky_angle,
+                     help="虚式·茈的小指相对伸直角度下限（度）；不要求 150")
+    thr.add_argument("--purple-pinky-comfort", type=float,
+                     default=G.DEFAULT_THRESHOLDS.purple_pinky_comfort,
+                     help="小指裕度舒适线（度）：到这个角度才算很稳")
+    thr.add_argument("--purple-pinky-curl", type=float,
+                     default=G.DEFAULT_THRESHOLDS.purple_pinky_curl,
+                     help="虚式·茈的小指弦长比下限")
+    thr.add_argument("--purple-min-diff", type=float,
+                     default=G.DEFAULT_THRESHOLDS.purple_min_diff,
+                     help="无名指/小指比中指直多少度（两个差值都要超过它）")
     parser.set_defaults(require_thumb=True)
     thr.add_argument("--require-thumb", dest="require_thumb", action="store_true",
                      help="张掌必须带拇指（默认开；关掉会复现'鼠标手'误判）")
@@ -792,6 +896,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                       help="每帧都发掌心坐标（30Hz），给 mod 的'手控视角'用")
     misc.add_argument("--record", default=None, metavar="PATH",
                       help="把手部关键点按 JSONL 写进 PATH，用于离线调阈值")
+    misc.add_argument("--max-motion", type=float, default=0.05,
+                      help="手掌平均位移/手掌/帧超过它就认为手在动，这一帧不算手势（0=关闭）")
+    misc.add_argument("--complex-hold-ms", type=int, default=300,
+                      help="无量/茈 必须连续保持多久才发给 mod（毫秒）；短促误判会被挡掉")
 
     parser.add_argument("--preview", dest="preview", action="store_true",
                         help="显示摄像头预览窗口（默认开）")

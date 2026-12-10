@@ -22,8 +22,8 @@
 
 ## 一、快速开始
 
-把 `mod\build\libs\shoushi-1.1.0-standalone.jar`（约 85 MB）丢进 `mods` 目录，
-用 Forge 1.20.1 启动。
+把 `releases\v1.3.0\shoushi-1.2.0-standalone.jar`（约 86 MB）丢进 `mods` 目录，
+再配 `shoushi-jujutsu-1.3.0.jar` 和 jujutsuvfx，用 Forge 1.20.1 启动。
 
 第一次启动会把内置的 Python 环境解压到 `<游戏目录>\shoushi\runtime\`（约 190 MB，
 几秒钟，后台线程，不卡游戏）。
@@ -73,10 +73,16 @@ MediaPipe 官方没有桌面 JVM 版本：它的 Java 版只以 Android AAR 形�
 | 👍 竖大拇指 | `THUMB_UP` | 只伸拇指 |
 | 🤏 捏合 | `PINCH` | 拇指食指捏在一起，其余三指蜷起 |
 | 🕳️ 无量空处 | `VOID` | 食指与中指**并拢/交叉**，其余三指蜷起 |
+| 🟣 虚式·茈 | `PURPLE` | 食指+中指**压进掌心**，无名/小指相对伸直（能看出不是握拳） |
 | 无 | `NONE` | 以上都不像 |
 
 **这些只是"信号"，本身不带任何动作。** 手势图见 [`pics/gesture_open_palm.png`](pics/gesture_open_palm.png)，
 生成脚本 [`tools/render_gesture.py`](tools/render_gesture.py)。
+
+> 接上 [`addon-jujutsu`](addon-jujutsu/README.md) 之后：`OPEN_PALM` = 苍，
+> `POINT` = 赫，`VOID` = 无量空处，`PURPLE` = 虚式·茈。手型参考视频（[BV1iULw6GEVd](https://www.bilibili.com/video/BV1iULw6GEVd/)）：
+> 赫是**只伸食指**（约 196.8s），无量是**食指+中指**并拢（约 541.8s），苍是**张开手掌**；
+> 茈是**食指+中指压进掌心、拇指压在上面，无名指+小指相对伸直**（[BV1Kw4m1C7hZ](https://www.bilibili.com/video/BV1Kw4m1C7hZ/)）。
 
 ### 为什么张掌一定要带拇指
 
@@ -115,6 +121,29 @@ MediaPipe 官方没有桌面 JVM 版本：它的 Java 版只以 Android AAR 形�
 
 > 别真的让中指压到食指上 —— MediaPipe 会把中指看成"弯了"，反而认成 `POINT`。
 > 两根手指**并拢竖直**就够，视觉上和原作的印很接近。
+>
+> **现在 `POINT` 接着赫**（附属里），所以中指一弯就会从"领域"变成"赫"：
+> 想放无量空处，食指和中指都要伸直、并拢竖直。
+
+### 虚式·茈 = 食指中指压进掌心
+
+茈和无量是相反的指型：无量是食指+中指**伸直**，茈是把这两根**压进掌心**，
+拇指压在上面；无名指和小指不要求笔直，只要比中指明显更直、能看出不是握拳。
+
+真实录像里你的手型分两簇：
+
+| | 食指 a1 | 中指 a2 | 无名 a3 | 小指 a4 | 判读 |
+|---|---|---|---|---|---|
+| A 压进掌心 | 3~94 | 3~74 | 136~173 | 163~178 | `PURPLE` |
+| B 向前半弯 | 96~119 | 81~110 | 135~168 | 159~176 | 不是茈 |
+
+B 是"食指中指向前半弯、无名小指也直"的姿势，和无量/赫都不同，但它不是茈：
+手指没有压进掌心。旧规则把 A/B 都收，所以会"有时触发有时不触发"；现在只收 A。
+
+判据**不用拇指**：A 的 `thumb_spread` 是 0.39~1.30，B 是 1.27~1.56，两者重叠，
+硬卡会误杀。真正分得开的是食指/中指的蜷曲；拇指只在预览里显示。
+无名/小指用"和中指的差值"判断（`a3-a2 > 55`、`a4-a2 > 55`），
+所以 135°/140° 这种"不是特别直"也算。
 
 ### 每根手指到底看什么
 
@@ -203,10 +232,11 @@ MediaPipe 官方没有桌面 JVM 版本：它的 Java 版只以 Android AAR 形�
    而不是让 MediaPipe 按置信度随便选。默认挑**手腕位置最靠上**的那只。
 2. **Python 投票**（`--window` / `--votes`）
    默认 8 帧里至少 6 帧一致，`votes / window = 0.75` —— 这就是 `minConfidence` 比较的对象。
-3. **裕度 `minMargin`**
+3. **裕度 `minMargin`**（只在**进入**时卡）
    每条规则会报告"离它的阈值有多远"（0 = 正好压在阈值上，1 = 很稳），
    一个手势的裕度取它所有判据里的最小值。**这是最有效的一道**：
    "差一点点的张掌"会被挡在这里，而不是靠硬阈值。
+   一旦 START，按住期间不再因为裕度抖动而松开；松开由标签变化/断流决定。
 4. **`stableMs` + `cooldownMs`**
    确认之后还要稳定保持 `stableMs` 才发 START；手势结束后 `cooldownMs` 内不再接
    同一个手势，所以手抖一下不会连发两次。
@@ -316,11 +346,17 @@ public final class MyHandler {
 - `setHandled()` 只是给多个附属 mod 之间做优先级协商用的（谁先接住算谁的），
   shoushi 自己不会再做任何动作。
 - 依赖方式：`mods.toml` 里把 `shoushi` 写成 `mandatory=true`、`ordering="AFTER"`；
-  编译期拿 `shoushi-1.1.0.jar`（30 KB 那个）当 `compileOnly` 就行。
+  编译期拿 `shoushi-1.2.0.jar`（36 KB 那个）当 `compileOnly` 就行。
 
-现成的例子见 [`addon-jujutsu`](addon-jujutsu/README.md)：把「张开手掌」接到
-《咒术映界》的「术式顺转·苍」上。它会：出手前检查你有没有在吃/喝东西（不抢）、
-在快捷栏找苍并切过去、START 按住右键、STOP 松开并把快捷栏切回原来那格。
+现成的例子见 [`addon-jujutsu`](addon-jujutsu/README.md)：
+
+- 「张开手掌」→《咒术映界》的「术式顺转·苍」（`jujutsuvfx:blue`，按住）
+- 「只伸食指」→「术式反转·赫」（`jujutsuvfx:red`，按住）
+- 「无量空处」→「领域展开·无量空处」（`jujutsuvfx:unlimited_void`，点一下）
+- 「虚式·茈」→「虚式·茈」（`jujutsuvfx:purple`，按住）
+
+它们都会：出手前检查你有没有在吃/喝东西（不抢）、在快捷栏找道具并切过去、
+START 按住右键、STOP 松开并把快捷栏切回原来那格。
 
 ---
 
@@ -368,7 +404,8 @@ shoushi\
 │  ├─ build_runtime.py       组装内置运行时 → mod/runtime-dist/runtime.zip
 │  ├─ replay_hands.py        离线回放录下来的手部数据
 │  ├─ render_gesture.py      渲染手势卡
-│  └─ launch_client.ps1      绕过启动器直接拉客户端（测试用）
+│  ├─ launch_client.ps1      绕过启动器直接拉客户端（测试用）
+│  └─ LAUNCH.md              ★ 本机测试怎么把游戏拉起来（开发调代码看这里）
 └─ pics\                     手势图 / 视频抽帧
 ```
 
@@ -381,11 +418,11 @@ shoushi\
 ```bat
 python tools\build_runtime.py           :: 生成 runtime.zip（约 86 MB）
 cd mod
-gradlew build                           :: -> shoushi-1.1.0.jar            (30 KB，需外部 Python)
-gradlew standaloneJar                   :: -> shoushi-1.1.0-standalone.jar (85 MB，开箱即用)
+gradlew build                           :: -> shoushi-1.2.0.jar            (36 KB，需外部 Python)
+gradlew standaloneJar                   :: -> shoushi-1.2.0-standalone.jar (86 MB，开箱即用)
 
 cd ..\addon-jujutsu
-gradlew build                           :: 附属（会先自动同步 shoushi 的 jar）
+gradle build                            :: 附属没有 wrapper，用系统 gradle（会先自动同步 shoushi 的 jar）
 ```
 
 > 改了 `gestures.py` / `gesture_server.py` 之后：**外部模式**重启 `run_server.bat`
@@ -407,3 +444,12 @@ python\run_server.bat
 判据数值 —— 调阈值时很有用。
 
 这时候把配置里的 `embeddedRuntime` 设成 `false`，mod 就只连外部服务，不会自己去解压。
+
+---
+
+## 十二、本机测试（开发用）
+
+改完代码想进游戏看效果，按 [`tools/LAUNCH.md`](tools/LAUNCH.md) 走：编 jar → 塞进
+测试实例的 `mods` → 先起外部 Python → 再用 `tools\launch_client.ps1` 拉客户端。
+
+那份文档里有完整的命令、日志位置、排障对照表，以及"改了什么要重启什么"的对照。

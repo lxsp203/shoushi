@@ -26,7 +26,7 @@ import java.util.zip.ZipInputStream;
 public final class PythonRuntime {
 
     /** 运行时内容变了就把它 +1，mod 会自动重新解压。 */
-    public static final String RUNTIME_VERSION = "3";
+    public static final String RUNTIME_VERSION = "4";
 
     private static final String MARKER = "runtime.version";
     private static final int BUFFER = 1 << 16;

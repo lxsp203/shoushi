@@ -262,6 +262,118 @@ def main() -> int:
     failures += 0 if ok else 1
     print(f"{'OK ' if ok else 'FAIL'}  交叉印不会被别的规则抢走（实际 {got}）")
 
+    print("\n== 无量：中指被压弯/藏在食指后 ==")
+    # 真实手做无量时，中指常被压在食指后面，MediaPipe 会判"没伸直"（PIP≈138°、
+    # curl≈0.93），但两个指尖仍然贴在一起（gap≈0.06）。用 gap 兜底后应判 VOID。
+    base = G.extract_features(OPEN_HAND)
+    bent_void = replace(base,
+                        extended=(False, True, False, False, False),
+                        angles=(base.angles[0], base.angles[1], 138.0, 100.0, 100.0),
+                        curls=(base.curls[0], base.curls[1], 0.93, 0.50, 0.50),
+                        pair_gap=0.06, spread=8.0)
+    got, margin, _ = G.classify_features(bent_void, "Left")
+    ok = got == G.VOID and margin >= MIN_EXPECTED_MARGIN
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  中指被判弯但两指贴在一起 -> {got}（裕度 {margin:.2f}）")
+
+    # 同样的中指弯曲，但指尖离得很远（赫：中指蜷进拳）-> 应该还是 POINT
+    red = replace(bent_void, pair_gap=2.37)
+    got, margin, _ = G.classify_features(red, "Left")
+    ok = got == G.POINT
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  中指蜷进拳、指尖离得远 -> {got}（裕度 {margin:.2f}）")
+
+    # 拇指张开（赫的姿势）时，就算两指贴在一起也不该算无量
+    thumb_out = replace(bent_void, thumb_spread=1.98)
+    got, _, _ = G.classify_features(thumb_out, "Left")
+    ok = got != G.VOID
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  两指贴着但拇指张开 -> 不算无量（实际 {got}）")
+
+    print("\n== 虚式·茈（食指和中指压进掌心）==")
+    purple_hand = make_hand({"ring": True, "pinky": True}, False)
+    got, margin, _ = G.classify(purple_hand)
+    ok = got == G.PURPLE and margin >= MIN_EXPECTED_MARGIN
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  食指/中指蜷、无名/小指伸直 -> {got}（裕度 {margin:.2f}）")
+
+    # A 手型（压进掌心）：真实 7:50 那次成功触发的数据
+    pressed = replace(base,
+                      extended=(False, False, False, True, True),
+                      angles=(base.angles[0], 8.0, 4.0, 151.0, 174.0),
+                      curls=(base.curls[0], 0.65, 0.69, 0.96, 0.99),
+                      thumb_spread=0.92, pinch_ratio=0.34)
+    got, margin, _ = G.classify_features(pressed, "Left")
+    ok = got == G.PURPLE and margin >= MIN_EXPECTED_MARGIN
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  食指/中指压进掌心（a1=8/a2=4）-> {got}（裕度 {margin:.2f}）")
+
+    # B 手型（向前半弯）：真实 7:20 录像里 201s 那段，不该算茈
+    half = replace(pressed,
+                   angles=(base.angles[0], 119.0, 98.0, 168.0, 174.0),
+                   curls=(base.curls[0], 0.92, 0.82, 0.99, 0.99),
+                   thumb_spread=1.28, pinch_ratio=0.46)
+    got, margin, _ = G.classify_features(half, "Left")
+    ok = not (got == G.PURPLE and margin >= MIN_EXPECTED_MARGIN)
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  食指/中指向前半弯（a1=119/a2=98）-> {got}（裕度 {margin:.2f}，不算茈）")
+
+    # 无名/小指“不是特别直”：a3=135/a4=140，但比中指明显直，仍应算茈
+    relaxed = replace(pressed,
+                      angles=(base.angles[0], 8.0, 4.0, 135.0, 140.0),
+                      curls=(base.curls[0], 0.65, 0.69, 0.90, 0.90))
+    got, margin, _ = G.classify_features(relaxed, "Left")
+    ok = got == G.PURPLE and margin >= MIN_EXPECTED_MARGIN
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  无名/小指只到 135/140 度 -> {got}（裕度 {margin:.2f}）")
+
+    # 握拳但小指有点直：a3 只有 20 度，差值为负，不能算茈
+    fist = G.extract_features(CASES[0][1])
+    fake_fist = replace(fist,
+                        extended=(False, False, False, False, False),
+                        angles=(fist.angles[0], 70.0, 60.0, 20.0, 130.0),
+                        curls=(fist.curls[0], 0.60, 0.60, 0.40, 0.90))
+    got, _, _ = G.classify_features(fake_fist, "Left")
+    ok = got != G.PURPLE
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  握拳（小指略直）-> {got}（不算茈）")
+
+    # 摇滚（食指+小指，无名指蜷）不能被茈抢走
+    rock_hand = make_hand({"index": True, "pinky": True}, False)
+    got, _, _ = G.classify(rock_hand)
+    ok = got == G.ROCK
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  食指+小指 -> {got}（仍是摇滚，不是茈）")
+
+    # 剪刀手不能被茈抢走
+    v_hand = make_hand({"index": True, "middle": True}, True, pair_spread=30)
+    got, _, _ = G.classify(v_hand)
+    ok = got == G.VICTORY
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  两指张开 + 拇指张开 -> {got}（仍是剪刀手）")
+
+    # 过渡姿势：食指还半弯着（a1=135 > 110），不能算茈
+    transition = replace(base,
+                         extended=(False, False, False, True, True),
+                         angles=(base.angles[0], 135.0, 125.0, 160.0, 170.0),
+                         curls=(base.curls[0], 0.90, 0.85, 0.98, 0.99),
+                         pair_gap=0.8, spread=10.0)
+    got, _, _ = G.classify_features(transition, "Left")
+    ok = got != G.PURPLE
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  张开手的中途（食指 a1=135）-> {got}（不算茈）")
+
+    # 普通握拳（ring 也蜷）不能被茈抢
+    plain_fist = replace(base,
+                         extended=(False, False, False, False, False),
+                         angles=(base.angles[0], 60.0, 60.0, 60.0, 60.0),
+                         curls=(base.curls[0], 0.40, 0.40, 0.40, 0.40),
+                         thumb_index_angle=70.0, index_tip_dy=0.0)
+    got, _, _ = G.classify_features(plain_fist, "Left")
+    ok = got == G.FIST
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  普通握拳（ring 也蜷）-> {got}（仍是握拳）")
+
     print("\n== 特征稳健性 ==")
     for name, lms, expected in (("张掌", OPEN_HAND, G.OPEN_PALM),
                                 ("握拳", CASES[0][1], G.FIST),
@@ -361,6 +473,18 @@ def main() -> int:
     ok = abs(stab.margin - 0.9) < 1e-6
     failures += 0 if ok else 1
     print(f"{'OK ' if ok else 'FAIL'}  裕度跟着确认结果走 期望 0.90 实际 {stab.margin:.2f}")
+
+    # margin 必须每帧更新：确认时 0.1，之后姿势变稳（0.9），要能看到它升上去。
+    # 旧代码只在标签变化时算一次，这里会一直停在 0.1。
+    stab = G.GestureStabilizer(window=8, min_votes=6)
+    for _ in range(6):
+        stab.update("FIST", 0.1)
+    low = stab.margin
+    for _ in range(6):
+        stab.update("FIST", 0.9)
+    ok = stab.current == "FIST" and low < 0.2 and stab.margin > 0.5
+    failures += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'}  裕度每帧更新（确认时 {low:.2f} -> 稳定后 {stab.margin:.2f}）")
 
     print("\n== 特征平滑 ==")
     noisy = [G.extract_features(OPEN_HAND) for _ in range(2)]

@@ -58,8 +58,9 @@ POINT = "POINT"            # 只伸食指
 THUMB_UP = "THUMB_UP"      # 竖大拇指
 PINCH = "PINCH"            # 拇指食指捏合
 VOID = "VOID"              # 无量空处：食指与中指并拢/交叉，其余蜷起
+PURPLE = "PURPLE"          # 虚式·茈：食指+中指压进掌心、拇指压在上面，无名/小指相对伸直
 
-GESTURES = (NONE, FIST, OPEN_PALM, VICTORY, THREE, ROCK, POINT, THUMB_UP, PINCH, VOID)
+GESTURES = (NONE, FIST, OPEN_PALM, VICTORY, THREE, ROCK, POINT, THUMB_UP, PINCH, VOID, PURPLE)
 
 #: 预览窗口 / 控制台显示用的中文名
 GESTURE_LABELS = {
@@ -73,6 +74,7 @@ GESTURE_LABELS = {
     THUMB_UP: "竖拇指",
     PINCH: "捏合",
     VOID: "无量空处",
+    PURPLE: "虚式·茈",
 }
 
 
@@ -135,6 +137,53 @@ class Thresholds:
     void_max_spread: float = 15.0
     void_span: float = 8.0
 
+    # 无量空处的"指尖兜底"：食指+中指并拢时，中指经常被压在食指后面/轻轻弯着，
+    # MediaPipe 会把中指判成"没伸直"（PIP 角 ~130°、curl ~0.9），于是整个姿势
+    # 掉进 POINT（只伸食指，也就是赫）。但此时**两个指尖仍然贴在一起**：
+    # 实测无量 = 0.06 个手掌，赫（中指蜷进拳）= 2.37 个手掌，差 40 倍。
+    # 所以"中指没伸直 + 两指尖够近"也算无量。
+    void_gap: float = 0.45        # 食指尖-中指尖 / 手掌 的上限
+    void_gap_span: float = 0.20   # 裕度跨度：0.25 -> 1.0，0.45 -> 0.0
+
+    # 无量的拇指是收在掌侧的（实测 thumb_spread≈0.43），赫的拇指是张开的（≈1.98）。
+    # 再加一道拇指限制：拇指张得太开就不算无量，交给 POINT（赫）。
+    void_thumb_max: float = 1.20
+    void_thumb_span: float = 0.40
+
+    # 虚式「茈」：食指和中指**压进掌心**，拇指压在上面；无名指和小指
+    # **相对伸直**（不用和地面垂直，只要比中指明显更直，能看出不是握拳）。
+    #
+    # 为什么不用拇指做判据：真实数据里 A（压进掌心）的 thumb_spread 是
+    # 0.39~1.30，B（向前半弯）是 1.27~1.56，两者在 1.27~1.30 重叠；加拇指
+    # 硬门槛会把 A 的 231s 那段（1.30）误杀，却放过 B 的 234s（1.27）。
+    # 真正分得开的是食指/中指的蜷曲：A 的 a1 3~94、a2 3~74；B 的 a1 96~119、
+    # a2 81~110。所以这里只卡食指/中指，拇指只显示不判定。
+    purple_index_max: float = 110.0      # 食指压进掌心的角度上限（也是裕度舒适线）
+    purple_index_span: float = 20.0
+    purple_middle_max: float = 90.0      # 中指同上
+    purple_middle_span: float = 20.0
+    purple_index_curl: float = 0.95      # 食指弦长比：越蜷越小
+    purple_index_curl_span: float = 0.15
+    purple_middle_curl: float = 0.85
+    purple_middle_curl_span: float = 0.10
+    purple_ring_angle: float = 120.0     # 无名指：相对伸直的下限
+    purple_ring_angle_span: float = 20.0
+    purple_ring_curl: float = 0.88
+    purple_ring_curl_comfort: float = 0.85
+    purple_ring_curl_span: float = 0.10
+    purple_pinky_angle: float = 120.0    # 小指：相对伸直的下限（不要求 150）
+    purple_pinky_span: float = 20.0
+    purple_pinky_comfort: float = 130.0  # 裕度舒适线：140° 左右才算“很稳”
+    purple_pinky_curl: float = 0.70
+    purple_pinky_curl_comfort: float = 0.85
+    purple_pinky_curl_span: float = 0.10
+    # “相对伸直”：无名/小指比中指直多少。握拳时这两个差值是负的。
+    purple_min_diff: float = 55.0
+    purple_diff_comfort: float = 55.0
+    purple_diff_span: float = 15.0
+
+
+
 
 DEFAULT_THRESHOLDS = Thresholds()
 
@@ -176,6 +225,26 @@ def _down(value: float, threshold: float, span: float) -> float:
     return _clamp01((threshold - value) / span)
 
 
+def _complex_ambiguous(f: HandFeatures, t: Thresholds) -> bool:
+    """无量 / 茈 的“中间态”检测。
+
+    这两个手势的稳定姿势在特征上是两极：
+      * 无量：食指伸直（index_straight≈1）、无名指蜷（ring_ext≈0）、拇指收（thumb_out≈0）
+      * 茈：  食指不伸（0）、无名指伸（1）、拇指张（1）
+    真实长按的数据里，这两个手势分别落在 0/1 两端；误判主要出在两者之间的过渡帧
+    （无名指半伸、拇指半张、食指半伸）。这种帧不猜，直接 NONE，让稳定按住的那一边
+    去拿票。
+    """
+    ring_ext = _up(f.curls[3], t.purple_ring_curl, t.purple_ring_curl_span) * \
+        _up(f.angles[3], t.purple_ring_angle, t.purple_ring_angle_span)
+    thumb_out = _up(f.thumb_spread, 1.0, 0.30)
+    index_straight = _up(f.angles[1], t.finger_angle, t.finger_span)
+    ring_mid = 0.25 < ring_ext < 0.75
+    thumb_mid = 0.25 < thumb_out < 0.75
+    index_mid = 0.25 < index_straight < 0.75
+    return ring_mid and (thumb_mid or index_mid)
+
+
 # ---------------------------------------------------------------- 特征提取
 @dataclass
 class HandFeatures:
@@ -194,6 +263,9 @@ class HandFeatures:
     aligns: tuple = ()           # 同上，指尖方向与掌轴的余弦：伸出≈1，蜷回≈负
     span: float = 0.0            # 拇尖-小指尖 / 手掌：张开≈1.4，握拳≈0.5
     palm_aspect: float = 0.0     # 掌宽 / 掌长：正面看≈0.5~0.6，侧着看会明显变大
+    pair_gap: float = 0.0        # 食指尖-中指尖 / 手掌：两指并拢≈0.06，赫（中指蜷起）≈2.3
+    thumb_index_angle: float = 0.0  # 拇指方向与食指方向的夹角：平行≈0，横压/握拳≈60+
+    index_tip_dy: float = 0.0       # 中指指尖 y - 食指指尖 y：食指在上时 >0
 
     @property
     def count(self) -> int:
@@ -208,7 +280,9 @@ class HandFeatures:
             f"curl={curls} span={self.span:.2f} "
             f"pinch={self.pinch_ratio:.2f} spread={self.thumb_spread:.2f} "
             f"reach={self.index_reach:.2f} fan={self.fan:.0f} nz={self.face:+.2f} "
-            f"v={self.spread:.0f}"
+            f"v={self.spread:.0f} gap={self.pair_gap:.2f} "
+            f"ti={self.thumb_index_angle:.0f} dy={self.index_tip_dy:+.2f} "
+            f"a1={self.angles[1]:.0f} a2={self.angles[2]:.0f}"
         )
 
 
@@ -234,6 +308,12 @@ def finger_fan(landmarks: Sequence) -> float:
 def _direction(a, b) -> float:
     """a -> b 的方向角（弧度）。"""
     return math.atan2(b.y - a.y, b.x - a.x)
+
+
+def _angle_between(a: float, b: float) -> float:
+    """两个方向角（弧度）之间的夹角，返回 0~180 度。"""
+    delta = abs(math.degrees(a - b)) % 360.0
+    return min(delta, 360.0 - delta)
 
 
 def two_finger_spread(landmarks: Sequence) -> float:
@@ -378,6 +458,13 @@ def extract_features(landmarks: Sequence,
     pinch_ratio = _dist(landmarks[THUMB_TIP], landmarks[INDEX_TIP]) / palm
     index_reach = _dist(landmarks[INDEX_TIP], landmarks[WRIST]) / palm
 
+    # 拇指与食指的“平行度”，以及“食指在上、中指在下”的竖直差。
+    # 新茈（握拳变体）靠这两个量 + 4/5 的弯曲程度和普通握拳分开。
+    thumb_index_angle = _angle_between(
+        _direction(landmarks[THUMB_MCP], landmarks[THUMB_TIP]),
+        _direction(landmarks[INDEX_MCP], landmarks[INDEX_TIP]))
+    index_tip_dy = landmarks[MIDDLE_TIP].y - landmarks[INDEX_TIP].y
+
     # 每根手指的"弦长/折线长"——比单个关节角可靠得多，见 finger_curl 的说明
     curls = (
         finger_curl(landmarks, THUMB_CMC, THUMB_MCP, THUMB_IP, THUMB_TIP),
@@ -415,7 +502,9 @@ def extract_features(landmarks: Sequence,
                         index_reach, finger_fan(landmarks), palm_normal_z(landmarks),
                         two_finger_spread(landmarks), curls, aligns,
                         hand_span(landmarks),
-                        _dist(landmarks[INDEX_MCP], landmarks[PINKY_MCP]) / palm)
+                        _dist(landmarks[INDEX_MCP], landmarks[PINKY_MCP]) / palm,
+                        _dist(landmarks[INDEX_TIP], landmarks[MIDDLE_TIP]) / palm,
+                        thumb_index_angle, index_tip_dy)
 
 
 def classify(landmarks: Sequence,
@@ -447,6 +536,10 @@ def classify_features(f: HandFeatures,
         facing = palm_facing(f.face, handedness, t)
         if facing < -t.palm_min:
             return NONE, 0.0, f
+
+    # 无量 / 茈 的中间态不猜，直接 NONE（详见 _complex_ambiguous）
+    if _complex_ambiguous(f, t):
+        return NONE, 0.0, f
 
     def up(i: int) -> float:
         """这根手指"确实伸直"的置信度：关节角 + 弦长比，取更差的那个。
@@ -503,13 +596,44 @@ def classify_features(f: HandFeatures,
     if index and middle and ring and not pinky:
         return THREE, best(up(1), up(2), up(3), down(4)), f
 
+    # 3.4) 虚式·茈：食指和中指压进掌心，拇指压在上面；无名指/小指相对伸直。
+    #      食指/中指：压进掌心（a1<110、a2<90；真实 A 手型 a1 3~94、a2 3~74）。
+    #      无名/小指：不要求 >150，只要求比中指明显更直（a3>120、a4>120，
+    #      且 a3-a2>55、a4-a2>55）；握拳时 a3/a4 只有 10~45，差值为负。
+    #      拇指不参与：A/B 的 thumb_spread 在 1.27~1.30 重叠，硬卡会两头误杀。
+    #      必须排在无量前面：无量要求 ring/pinky 不伸，茈则是 ring 伸直。
+    a1, a2, a3, a4 = f.angles[1], f.angles[2], f.angles[3], f.angles[4]
+    d32, d42 = a3 - a2, a4 - a2
+    if (a1 < t.purple_index_max and a2 < t.purple_middle_max
+            and a3 > t.purple_ring_angle and f.curls[3] > t.purple_ring_curl
+            and a4 > t.purple_pinky_angle and f.curls[4] > t.purple_pinky_curl
+            and d32 > t.purple_min_diff and d42 > t.purple_min_diff):
+        return PURPLE, best(
+            _down(a1, t.purple_index_max, t.purple_index_span),
+            _down(f.curls[1], t.purple_index_curl, t.purple_index_curl_span),
+            _down(a2, t.purple_middle_max, t.purple_middle_span),
+            _down(f.curls[2], t.purple_middle_curl, t.purple_middle_curl_span),
+            _up(a3, t.purple_ring_angle, t.purple_ring_angle_span),
+            _up(f.curls[3], t.purple_ring_curl_comfort, t.purple_ring_curl_span),
+            _up(a4, t.purple_pinky_comfort, t.purple_pinky_span),
+            _up(f.curls[4], t.purple_pinky_curl_comfort, t.purple_pinky_curl_span),
+            _up(d32, t.purple_diff_comfort, t.purple_diff_span),
+            _up(d42, t.purple_diff_comfort, t.purple_diff_span),
+        ), f
+
     # 3.5) 食指 + 中指，且两指并拢/交叉 -> 无量空处
-    #      原作里这个印是"食指竖起、中指缠绕上去"，两指贴合；
-    #      剪刀手是两指张开的，两者手指伸直状态完全一样，只能靠夹角分。
+    #      正常的"两指并拢"中指是伸直的；但很多人会把中指藏在食指后面/轻轻压弯，
+    #      MediaPipe 会把中指判成"没伸直"（角度和弦长比都不够），于是掉进 POINT（赫）。
+    #      实测这时两指尖仍然贴在一起（gap≈0.06），而赫（中指蜷进拳）是 2.3，
+    #      所以用"中指伸直 **或** 两指尖够近"来兜住无量。
     #      必须排在剪刀手前面，否则永远进不来。
-    if index and middle and not ring and not pinky \
-            and f.spread <= t.void_max_spread:
-        return VOID, best(up(1), up(2), down(3), down(4),
+    gap_conf = _down(f.pair_gap, t.void_gap, t.void_gap_span)
+    thumb_conf = _down(f.thumb_spread, t.void_thumb_max, t.void_thumb_span)
+    if index and not ring and not pinky and f.spread <= t.void_max_spread \
+            and f.thumb_spread < t.void_thumb_max \
+            and (middle or f.pair_gap <= t.void_gap):
+        middle_conf = max(up(2), gap_conf)
+        return VOID, best(up(1), middle_conf, down(3), down(4), thumb_conf,
                           _down(f.spread, t.void_max_spread, t.void_span)), f
 
     # 4) 食指 + 中指 -> 剪刀手
@@ -524,6 +648,9 @@ def classify_features(f: HandFeatures,
     # 6) 只伸食指 -> 指
     if index and not middle and not ring and not pinky:
         return POINT, best(up(1), down(2), down(3), down(4)), f
+
+    # 6.5) 2026-12-10 试的“10010 握拳变体”已移除；茈走上面的 3.4
+    #      （食指/中指蜷进掌心，无名/小指相对伸直，拇指压在上面）。
 
     # 7) 只伸拇指 -> 竖大拇指
     if thumb and not index and not middle and not ring and not pinky:
@@ -583,6 +710,9 @@ def smooth_features(history: Sequence[HandFeatures],
         aligns=aligns,
         span=med([h.span for h in history]),
         palm_aspect=med([h.palm_aspect for h in history]),
+        pair_gap=med([h.pair_gap for h in history]),
+        thumb_index_angle=med([h.thumb_index_angle for h in history]),
+        index_tip_dy=med([h.index_tip_dy for h in history]),
     )
 
 
@@ -675,9 +805,14 @@ class GestureStabilizer:
         best, votes = counter.most_common(1)[0]
         self.confidence = votes / self.window
 
+        changed = None
         if votes >= self.min_votes and best != self.current:
-            same = [m for name, m in self._history if name == best]
-            self.margin = sum(same) / len(same) if same else 0.0
             self.current = best
-            return best
-        return None
+            changed = best
+
+        # margin 每帧都按"当前标签在窗口里的平均裕度"重算。
+        # 以前只在标签变化时算一次，mod 端会一直拿着确认那一刻的值：
+        # 如果那一刻窗口里混了过渡帧，裕度会永远低于阈值，姿势再稳也不触发。
+        same = [m for name, m in self._history if name == self.current]
+        self.margin = sum(same) / len(same) if same else 0.0
+        return changed
