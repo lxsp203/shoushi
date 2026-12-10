@@ -28,3 +28,12 @@ launch-console.log
 # 发布件里的二进制（目录和说明留下，jar 不入库）
 releases/*/*.jar
 releases/*/*.zip
+
+# 发版用的本地令牌（绝不入库）
+.publish/
+*.token
+
+# 录屏 / 剪辑素材（几百 MB 到几 GB，绝不入库）
+video/
+*.mkv
+*.mov
