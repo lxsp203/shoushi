@@ -20,9 +20,39 @@
 
 ---
 
+## 〇、下载与前置
+
+| 要装的东西 | 大小 | 说明 |
+|---|---|---|
+| `shoushi-1.2.0-standalone.jar`（内置 Python 运行时，Windows x64） | 85.6 MB | 开箱即用，和下一行**二选一** |
+| `shoushi-1.2.0.jar`（精简版，需自备 Python） | 35 KB | macOS / Linux 只能走这个 |
+| `shoushi-jujutsu-1.3.0.jar`（附属示例：苍 / 赫 / 无量空处 / 茈） | 14 KB | 可选 |
+| 《咒术映界》`jujutsuvfx` ≥ 0.100.0 | — | 用附属才需要，自行获取 |
+
+前三个在**本仓库的 Release（GitHub）/ 发行版（Gitee）**里下载 —— 仓库本身不存二进制。
+最后一个**请自行从官方渠道获取**，本项目不附带、不转发。
+
+> **《咒术映界 · Jujutsu Realms》（`jujutsuvfx`，作者 VFX Workshop，All Rights Reserved）
+> 的非官方附属声明**
+>
+> `shoushi-jujutsu` 是《咒术映界》的**非官方附属**，需搭配本体使用。它不包含、不修改、
+> 不重新分发本体的任何代码与资源，只在运行时按注册名调用本体已注册的道具；
+> 本体一切版权归原作者所有，本项目与作者无隶属关系，也未获官方背书。
+>
+> Unofficial add-on for *Jujutsu Realms* (`jujutsuvfx`, by VFX Workshop, All Rights Reserved).
+> The base mod is required and is **not** bundled, modified or redistributed here.
+
+> ⚠️ 附属会自动切换快捷栏并按住右键，属于自动化输入。**部分服务器禁止宏**，
+> 请自行确认并遵守服务器规则。这个 mod 不给任何道具、不绕过任何冷却。
+
+本仓库源码使用 [MIT](LICENSE)；`standalone` jar 里打包的 Python / MediaPipe / OpenCV /
+NumPy 等第三方组件各自的许可证见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+
+---
+
 ## 一、快速开始
 
-把 `releases\v1.3.0\shoushi-1.2.0-standalone.jar`（约 86 MB）丢进 `mods` 目录，
+把 `shoushi-1.2.0-standalone.jar`（85.6 MB）丢进 `mods` 目录，
 再配 `shoushi-jujutsu-1.3.0.jar` 和 jujutsuvfx，用 Forge 1.20.1 启动。
 
 第一次启动会把内置的 Python 环境解压到 `<游戏目录>\shoushi\runtime\`（约 190 MB，
@@ -213,7 +243,11 @@ B 是"食指中指向前半弯、无名小指也直"的姿势，和无量/赫都
     invertY = false
 ```
 
-改完保存会自动重载，不用重启游戏。
+大部分键保存后会自动重载，不用重启游戏。例外（要重启游戏才生效）：
+
+- `port` —— 连接线程只在启动时建一次；
+- `window` / `votes` —— 启动 Python 时作为命令行参数传过去；
+- `embeddedRuntime` —— 只在启动流程里读一次。
 
 > 从 1.0.0 升上来的老配置不会自动改：`stableMs` / `minConfidence` 还是旧值，
 > 新键会以默认值追加。想用新默认值就把 `general` 段删掉让它重建。
@@ -346,7 +380,7 @@ public final class MyHandler {
 - `setHandled()` 只是给多个附属 mod 之间做优先级协商用的（谁先接住算谁的），
   shoushi 自己不会再做任何动作。
 - 依赖方式：`mods.toml` 里把 `shoushi` 写成 `mandatory=true`、`ordering="AFTER"`；
-  编译期拿 `shoushi-1.2.0.jar`（36 KB 那个）当 `compileOnly` 就行。
+  编译期拿 `shoushi-1.2.0.jar`（35 KB 那个）当 `compileOnly` 就行。
 
 现成的例子见 [`addon-jujutsu`](addon-jujutsu/README.md)：
 
@@ -406,7 +440,10 @@ shoushi\
 │  ├─ render_gesture.py      渲染手势卡
 │  ├─ launch_client.ps1      绕过启动器直接拉客户端（测试用）
 │  └─ LAUNCH.md              ★ 本机测试怎么把游戏拉起来（开发调代码看这里）
-└─ pics\                     手势图 / 视频抽帧
+├─ pics\                     手势图 / 视频抽帧
+├─ LICENSE                   本项目源码的 MIT 许可证
+├─ THIRD-PARTY-NOTICES.md    standalone jar 里各第三方组件的许可证
+└─ TEST-NOTES.md             实机测试记录（开发用）
 ```
 
 ---
@@ -418,7 +455,7 @@ shoushi\
 ```bat
 python tools\build_runtime.py           :: 生成 runtime.zip（约 86 MB）
 cd mod
-gradlew build                           :: -> shoushi-1.2.0.jar            (36 KB，需外部 Python)
+gradlew build                           :: -> shoushi-1.2.0.jar            (35 KB，需外部 Python)
 gradlew standaloneJar                   :: -> shoushi-1.2.0-standalone.jar (86 MB，开箱即用)
 
 cd ..\addon-jujutsu

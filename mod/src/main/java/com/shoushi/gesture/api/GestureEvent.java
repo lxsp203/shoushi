@@ -16,7 +16,7 @@ import net.minecraftforge.eventbus.api.Event;
  * public static void onGesture(GestureEvent event) {
  *     if (event.getGesture() != Gesture.OPEN_PALM) return;
  *     if (event.getStage() == GestureEvent.Phase.START) {
- *         event.setHandled();   // 抢过来，别让 shoushi 再做默认动作
+ *         event.setHandled();   // 可选：只是个标记，见 setHandled() 的说明
  *         ...
  *     } else {
  *         ...
@@ -62,8 +62,12 @@ public class GestureEvent extends Event {
     /**
      * 声明这个手势已经被处理了。
      *
-     * <p>调用之后 shoushi 会跳过它自己的默认动作表（{@code shoushi-client.toml} 里的 mappings），
-     * 避免"比个手势既放技能又挖方块"。对 STOP 事件调用没有意义，但写上也安全。
+     * <p><b>当前它只是一个标记，不参与调度。</b>shoushi 自己不做任何原版动作，也不会因为
+     * 谁调用了它就把事件从后面的监听器那里收回去 —— Forge 的事件总线会把同一个事件发给
+     * 所有订阅者。所以多个附属如果绑了同一个手势，它们会**同时**响应；真的要互斥，
+     * 得各自检查 {@link #isHandled()} 并用 {@code EventPriority} 约定先后。
+     *
+     * <p>保留这个方法是为了以后做优先级协商，以及给日志/调试用。对 STOP 事件调用也安全。
      */
     public void setHandled() {
         this.handled = true;

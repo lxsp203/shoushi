@@ -2,6 +2,20 @@
 
 把 shoushi 认出的手势接到《咒术映界》（jujutsuvfx）的技能上。
 
+> **非官方附属声明**
+>
+> 本模组是《咒术映界 · Jujutsu Realms》（mod id `jujutsuvfx`，作者 **VFX Workshop**，
+> `All Rights Reserved`）的**非官方附属**，需搭配本体使用。它不包含、不修改、不重新分发
+> 本体的任何代码与资源，只在运行时按注册名调用本体已经注册好的道具；本体一切版权归
+> 原作者所有，本项目与作者无隶属关系，也未获官方背书。本体请自行从官方渠道获取。
+>
+> Unofficial add-on for *Jujutsu Realms* (`jujutsuvfx`, by VFX Workshop, All Rights
+> Reserved). Requires the base mod; the base mod is **not** bundled, modified or
+> redistributed here. All rights remain with its author.
+>
+> ⚠️ 它会在触发时自动切换快捷栏并按住右键，属于自动化输入。**部分服务器禁止宏**，
+> 请遵守服务器规则；本模组不给道具、不绕过冷却、不修改本体。
+
 | 手势 | 技能 | 道具 |
 |---|---|---|
 | 🖐 张开手掌 | 术式顺转·**苍** | `jujutsuvfx:blue` |
@@ -93,6 +107,8 @@ cd ..\addon-jujutsu && gradle build :: 附属没有 wrapper，用系统 gradle
 [`RedCastHandler.java`](src/main/java/dev/shoushi/jujutsu/RedCastHandler.java)，
 换成别的注册名（比如 `jujutsuvfx:purple`）和别的手势就行。注意三件事：
 
-1. 一定要 `event.setHandled()`，否则多个附属会同时响应同一个手势；
+1. `event.setHandled()` **可选**，目前只是个标记 —— 基座不会因此把事件从别的附属那里收走，
+   所以多个附属绑同一个手势时仍然会**同时**响应。真要互斥，得大家自觉检查 `isHandled()`
+   并用 `EventPriority` 约定先后；
 2. START / STOP 成对处理 —— 这是 shoushi 的保证，按住类技能可以放心用；
 3. 只做"模拟输入"（切栏、按右键），不要去猜 juju 的内部状态。
